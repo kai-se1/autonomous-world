@@ -1,0 +1,77 @@
+{
+  "bgm-day.wav": {
+    "bytes": 1719944
+  },
+  "bgm-evening.wav": {
+    "bytes": 2425544
+  },
+  "bgm-morning.wav": {
+    "bytes": 2072744
+  },
+  "bgm-night.wav": {
+    "bytes": 2990024
+  },
+  "cat.wav": {
+    "bytes": 88244
+  },
+  "chop.wav": {
+    "bytes": 8864
+  },
+  "cloth-1.wav": {
+    "bytes": 32608
+  },
+  "cloth-2.wav": {
+    "bytes": 31202
+  },
+  "dish.wav": {
+    "bytes": 29552
+  },
+  "dog.wav": {
+    "bytes": 83134
+  },
+  "door-close.wav": {
+    "bytes": 24194
+  },
+  "door-open.wav": {
+    "bytes": 26092
+  },
+  "fire.wav": {
+    "bytes": 518220
+  },
+  "purr.wav": {
+    "bytes": 238344
+  },
+  "rain.wav": {
+    "bytes": 518220
+  },
+  "simmer.wav": {
+    "bytes": 341820
+  },
+  "step-grass-1.wav": {
+    "bytes": 24446
+  },
+  "step-grass-2.wav": {
+    "bytes": 21458
+  },
+  "step-snow-1.wav": {
+    "bytes": 39734
+  },
+  "step-snow-2.wav": {
+    "bytes": 39734
+  },
+  "step-wood-1.wav": {
+    "bytes": 10754
+  },
+  "step-wood-2.wav": {
+    "bytes": 10534
+  },
+  "water.wav": {
+    "bytes": 430020
+  },
+  "wind.wav": {
+    "bytes": 518220
+  },
+  "wood.wav": {
+    "bytes": 35324
+  }
+}

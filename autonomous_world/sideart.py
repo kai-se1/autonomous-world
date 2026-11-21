@@ -1,0 +1,326 @@
+"""Original layered pixel art, side-view camera and roofless isometric interior."""
+from functools import lru_cache
+import math
+import pygame
+from .pixelart import person
+from .hearth_view import pet_art,sleeper
+from .cabin_view import resident as meal_sprite
+
+SKY=(133,191,206);INK=(52,48,49);CREAM=(248,237,205);WOOD=(114,78,54)
+def rect(s,c,b):pygame.draw.rect(s,c,tuple(round(v) for v in b))
+def line(s,c,a,b,w=1):pygame.draw.line(s,c,tuple(map(round,a)),tuple(map(round,b)),w)
+def poly(s,c,p):pygame.draw.polygon(s,c,[tuple(map(round,q)) for q in p])
+@lru_cache(maxsize=1024)
+def scale(s,z):return pygame.transform.scale(s,(max(1,round(s.get_width()*z)),max(1,round(s.get_height()*z))))
+
+@lru_cache(maxsize=8)
+def tree(kind=0):
+    s=pygame.Surface((64,96),pygame.SRCALPHA)
+    rect(s,(77,63,47),(28,47,10,47));rect(s,(125,91,52),(30,48,5,46))
+    for y in range(52,91,11):line(s,(73,59,46),(30,y),(35,y-3))
+    if kind%2:
+        for y,w in ((9,14),(23,23),(39,29)):
+            poly(s,(38,81,66),[(32,y),(32-w,y+29),(32+w,y+29)])
+            poly(s,(68,119,75),[(32,y+2),(32-w+4,y+25),(32+9,y+23)])
+            line(s,(110,151,85),(29,y+12),(19,y+24),2)
+    else:
+        for box in ((8,22,45,39),(17,9,37,41),(1,37,41,30),(27,31,36,35)):
+            pygame.draw.ellipse(s,(40,82,58),box)
+        for box in ((7,24,36,29),(17,12,30,28),(27,29,29,25),(4,38,29,22)):
+            pygame.draw.ellipse(s,(66,119,69),box)
+        for box in ((15,22,17,12),(29,16,15,12),(35,35,16,10),(11,42,13,8)):
+            pygame.draw.ellipse(s,(113,153,79),box)
+        for x,y in ((18,23),(27,20),(39,37),(10,42),(34,17)):rect(s,(163,180,102),(x,y,3,2))
+    return s
+
+@lru_cache(maxsize=4)
+def cloud(kind):
+    s=pygame.Surface((118,46),pygame.SRCALPHA)
+    for color,offset in (((159,181,188),5),((210,222,217),2),((243,239,219),0)):
+        for x,y,w,h in ((8,24,99,13),(25,13,65,22),(43,3,32,28),(14,20,28,17),(74,18,30,18)):
+            rect(s,color,(x,y+offset,w,h))
+    rect(s,(255,248,226),(46,5,22,5));rect(s,(255,248,226),(28,15,20,4))
+    return s
+
+@lru_cache(maxsize=8)
+def house_art(expanded,night,frame=0):
+    w=140 if expanded else 112
+    s=pygame.Surface((w+20,106),pygame.SRCALPHA)
+    rect(s,(67,58,51),(10,92,w,12))
+    for y in range(94,104,5):
+        for x in range(12,w+8,13):rect(s,(139,133,111),(x+(y%2)*4,y,10,3))
+    rect(s,(94,64,45),(14,40,w-8,53))
+    for y in range(46,92,7):
+        rect(s,(163,115,66),(16,y,w-12,5));line(s,(199,151,88),(18,y),(w,y))
+        for x in range(24,w,27):rect(s,(122,82,51),(x+(y%3)*3,y+2,3,2))
+    for x in (15,w+1):rect(s,(75,56,44),(x,42,5,51))
+    poly(s,(53,55,49),[(0,48),(28,9),(w-7,9),(w+19,48)])
+    poly(s,(88,105,83),[(4,44),(29,12),(w-8,12),(w+14,44)])
+    for y in range(16,45,6):
+        inset=(45-y)*.72;line(s,(124,137,99),(inset+4,y),(w+14-inset,y),3)
+        for x in range(28,w,19):rect(s,(73,88,74),(x+(y%3)*2,y+2,9,1))
+    rect(s,(90,82,70),(w-28,0,11,27));rect(s,(154,142,114),(w-30,0,15,4))
+    rect(s,(63,48,42),(51,59,23,35));rect(s,(119,82,51),(54,61,17,31))
+    rect(s,(190,158,89),(67,77,2,2))
+    for x in (23,82):
+        rect(s,(68,52,43),(x,56,21,23))
+        rect(s,(242,195,103) if night else (135,178,177),(x+2,58,17,18))
+        rect(s,(255,223,137) if night else (193,212,186),(x+3,59,6,7))
+        line(s,(110,78,48),(x+10,58),(x+10,77),2);line(s,(110,78,48),(x+2,67),(x+19,67),2)
+        rect(s,(73,92,56),(x-2,79,25,4))
+    if expanded:
+        rect(s,(77,57,43),(112,62,22,27));rect(s,(182,143,83),(114,64,18,23))
+    rect(s,(184,156,108),(48,94,30,3));rect(s,(116,97,72),(45,98,36,3))
+    # Herbs at the doorway and a discreet lamp, independent from collision.
+    for x in (42,w-9):
+        rect(s,(131,84,57),(x,84,7,8));line(s,(67,107,60),(x+3,84),(x+3,74),2)
+        rect(s,(129,157,76),(x,76,7,3))
+    return s
+
+class Scene:
+    def __init__(self):
+        self.x=79.;self.y=14.;self.zoom=1.25;self.room=False;self.outdoor=None
+        self.hits={};self.house_hit=None;self.hover=None
+    def project(self,x,y):
+        z=self.zoom;return (320+(x-self.x)*16*z,275+(y-self.y)*16*z)
+    def iso(self,cell,world):
+        z=self.zoom
+        return (320+(cell[0]-cell[1]-(world.house['width']-7)/2)*18*z,95+(cell[0]+cell[1])*9*z)
+    def enter(self):
+        if not self.room:self.outdoor=(self.x,self.y,self.zoom);self.room=True;self.zoom=1.45
+    def leave(self):
+        if self.room:
+            self.room=False
+            if self.outdoor:self.x,self.y,self.zoom=self.outdoor
+    def zoom_at(self,factor):
+        self.zoom=max(.6,min(2.4,self.zoom*factor))
+    def draw(self,app):
+        self.hits={};self.house_hit=None
+        self.interior(app) if self.room else self.outside(app)
+    def outside(self,app):
+        s,w=app.canvas,app.world;time=app.anim;z=self.zoom
+        daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
+        def color(day,night):
+            t=round(daylight*12)/12;return tuple(round(a*t+b*(1-t)) for a,b in zip(day,night))
+        sky=color((143,199,213),(39,55,83));s.fill(sky)
+        for y,c in ((80,color((160,207,214),(43,61,86))),(145,color((186,215,207),(54,72,91))),(200,color((201,218,194),(62,83,94)))):
+            rect(s,c,(0,y,640,400-y))
+        if daylight<.3:
+            for i in range(34):
+                x=(i*131+17)%640;y=(i*i*13)%155+40;rect(s,(190,202,190),(x,y,1,1))
+        for layer,(parallax,base,amp,c) in enumerate(((.10,177,65,color((132,170,172),(54,70,91))),(.20,208,55,color((108,151,151),(48,73,84))),(.32,239,31,color((89,134,116),(41,75,71))))):
+            points=[(0,400)]
+            for x in range(-20,661,12):
+                wx=x+self.x*16*parallax
+                points.append((x,base+math.sin(wx*.012+layer)*amp+math.sin(wx*.033)*amp*.32))
+            points.extend([(660,400)]);poly(s,c,points)
+        # Background tributary is muted and does not pretend to be walkable water.
+        bx=440-self.x*1.5
+        poly(s,color((153,191,184),(69,108,115)),[(bx+145,179),(bx+133,194),(bx+149,208),(bx+120,226),(bx+146,245),(bx+160,246),(bx+136,226),(bx+159,208),(bx+143,194),(bx+150,179)])
+        for i in range(5):
+            x=((i*163-self.x*1.7+time*.7)%850)-120;y=45+(i%3)*26
+            s.blit(cloud(i%4),(round(x),y))
+        # Forest silhouette in the middle distance.
+        for i in range(19):
+            x=(i*47-self.x*4)%930-120;y=228+int(13*math.sin(i*2))
+            poly(s,color((84,131,102),(41,79,74)),[(x,y-48),(x-18,y+4),(x+18,y+4)])
+        left=max(0,int(self.x-340/(16*z))-2);right=min(w.width,int(self.x+340/(16*z))+3)
+        key=(w.seed,z,round(self.x*16*z),round(self.y*16*z),round(daylight*12))
+        if getattr(self,'terrain_key',None)!=key:
+            target=s;s=pygame.Surface((640,400),pygame.SRCALPHA)
+            for x in range(left,right):
+                ground=w.ground(x);px,py=self.project(x,ground);tw=math.ceil(16*z)+1
+                nextground=w.ground(min(w.width-1,x+1));slope=nextground-ground if abs(nextground-ground)<=1 else 0
+                endy=py+slope*16*z
+                poly(s,color((119,95,68),(72,70,62)),[(px,py),(px+tw,endy),(px+tw,400),(px,400)])
+                for gy in range(ground+1,35):
+                    _,yy=self.project(x,gy)
+                    if yy>400:break
+                    c=color((136,113,83),(82,80,70)) if gy<ground+3 else color((115,119,105),(68,78,76))
+                    rect(s,c,(px,yy,tw,16*z+1))
+                    for k in range(3):
+                        hx=(x*31+gy*17+k*7)%14;hy=(x*11+gy*23+k*5)%14
+                        rect(s,color((155,142,111),(88,93,83)),(px+hx*z,yy+hy*z,3*z,z))
+                    line(s,color((83,86,77),(48,61,64)),(px,yy+15*z),(px+tw,yy+15*z))
+                poly(s,color((70,111,58),(43,78,58)),[(px,py),(px+tw,endy),(px+tw,endy+4*z),(px,py+4*z)])
+                line(s,color((132,168,77),(73,117,72)),(px,py),(px+tw,endy),max(1,round(2*z)))
+            self.terrain_image=s;self.terrain_key=key;s=target
+        s.blit(self.terrain_image,(0,0))
+        for x in range(left,right):
+            px,py=self.project(x,w.ground(x))
+            if x%3==0:
+                sway=round(math.sin(time*1.8+x)*z)
+                for k in range(3):line(s,color((106,149,70),(60,103,64)),(px+(3+k*4)*z,py),(px+(2+k*4)*z+sway,py-3*z))
+        # A narrow waterfall drops into the real ravine; bridge deck is separate.
+        for x in range(max(93,left),min(106,right)):
+            px,py=self.project(x,25)
+            rect(s,(67,126,143),(px,py-2*z,17*z,6*z))
+            for k in range(2):line(s,(138,190,186),(px+(k*8+int(time*4)%8)*z,py),(px+(k*8+4)*z,py))
+        wx,wy=self.project(94,w.surface(94)+1)
+        rect(s,(77,146,162),(wx,wy,9*z,(25-w.surface(94)-1)*16*z))
+        for k in range(9):
+            yy=wy+((k*23+time*27)%max(1,(25-w.surface(94)-1)*16*z))
+            rect(s,(178,218,209),(wx+2*z,yy,3*z,6*z))
+        for x in range(max(92,left),min(108,right)):
+            px,py=self.project(x,w.surface(x))
+            rect(s,(102,71,49),(px,py,17*z,5*z));rect(s,(188,147,87),(px,py,15*z,2*z))
+            if x%3==2:
+                rect(s,(89,65,49),(px,py-14*z,2*z,16*z))
+            line(s,(161,124,77),(px,py-11*z),(px+16*z,py-11*z),max(1,round(z)))
+        for x in range(left,right):
+            if x%7==1 and not (65<=x<=81 or 90<=x<=108):
+                px,py=self.project(x,w.surface(x));spr=scale(tree(x%2),z*.72)
+                s.blit(spr,(round(px-spr.get_width()/2),round(py-spr.get_height()+4*z)))
+        # Resource artwork follows actual amounts.
+        for r in w.resources:
+            if not left<=r['x']<=right or r['amount']<=0:continue
+            px,py=self.project(r['x']+.5,w.surface(r['x']))
+            if r['kind']=='stone':
+                poly(s,(74,83,79),[(px-8*z,py),(px-7*z,py-8*z),(px+2*z,py-11*z),(px+9*z,py-3*z),(px+8*z,py)])
+                poly(s,(161,166,143),[(px-7*z,py-8*z),(px+2*z,py-11*z),(px+5*z,py-5*z),(px-4*z,py-4*z)])
+                line(s,(114,125,114),(px-4*z,py-3*z),(px+5*z,py-4*z))
+            elif r['kind']=='food':
+                for ox,oy in ((-5,0),(0,-3),(4,1)):
+                    pygame.draw.circle(s,(57,104,66),(round(px+ox*z),round(py-4*z+oy*z)),max(1,round(5*z)))
+                    rect(s,(193,113,80),(px+(ox-1)*z,py+(-5+oy)*z,2*z,2*z))
+            else:
+                for k in range(3):
+                    rect(s,(112,76,47),(px-6*z+k*4*z,py-4*z,4*z,4*z))
+                    rect(s,(201,165,103),(px-6*z+k*4*z,py-4*z,3*z,z))
+        hx,hy=self.project(w.house['x'],w.surface(w.house['x']))
+        image=scale(house_art(w.house['expanded'],w.night()),z)
+        self.house_hit=pygame.Rect(round(hx+(16-62)*z),round(hy-image.get_height()+5*z),*image.get_size())
+        s.blit(image,self.house_hit)
+        # Extension changes the real house dimensions only once work completes.
+        p=w.project
+        if not p['complete']:
+            xx,yy=self.project(w.house['x']+4,w.surface(w.house['x']+4))
+            if p['paid']:
+                for dx in (0,28):rect(s,(106,77,51),(xx+dx*z,yy-43*z,3*z,43*z))
+                for dy in (5,25,43):line(s,(176,139,86),(xx,yy-dy*z),(xx+31*z,yy-dy*z),max(1,round(2*z)))
+                if p['progress']>p['total']*.45:
+                    poly(s,(137,112,76),[(xx-4*z,yy-43*z),(xx+15*z,yy-63*z),(xx+36*z,yy-43*z)])
+                line(s,(119,88,57),(xx,yy),(xx+31*z,yy-43*z),max(1,round(z)))
+            else:
+                for dx in (0,29):rect(s,(172,138,84),(xx+dx*z,yy-7*z,2*z,7*z))
+        for a in w.agents:
+            if a.place['zone']!='outside':continue
+            x=app.place(a)['x'];px,py=self.project(x,w.surface(x))
+            kind=(a.action or {}).get('kind','idle');moving=a.action and abs(a.action.get('target',x)-x)>.08
+            act='move' if moving else 'gather' if kind=='gather' else 'greet' if kind=='greet' else 'build' if kind=='build' else 'idle'
+            self.actor(app,a,(px,py),act,a.facing,z)
+        for pet in w.pets:
+            if pet['place']['zone']!='outside':continue
+            px,py=self.project(pet['place']['x'],w.surface(pet['place']['x']))
+            src=scale(pet_art(pet['kind'],pet['pose'],int(time*4)%2,pet['id']),z*.5)
+            s.blit(src,(round(px-src.get_width()/2),round(py-src.get_height())))
+        if self.house_hit.collidepoint(app.mouse):
+            pygame.draw.rect(s,(248,216,137),self.house_hit,1);app.text('クリックで室内を観察',self.house_hit.x,self.house_hit.y-13,10)
+        for key,hit in self.hits.items():
+            if hit.collidepoint(app.mouse):pygame.draw.rect(s,(248,216,137),hit,1)
+    def actor(self,app,a,foot,kind,direction,z):
+        frame=int(app.anim*(5 if kind in ('move','gather','build','cook','eat') else 1))%4
+        expression='hungry' if a.needs['hunger']>65 else 'sleepy' if a.needs['fatigue']>65 else 'happy'
+        source=sleeper(a.id,frame%2) if kind=='sleep' else meal_sprite(a.id,'room_meal','down',frame) if kind=='eat' else person(a.id,kind,direction,frame,expression)
+        spr=scale(source,z*.5);hit=pygame.Rect(round(foot[0]-spr.get_width()/2),round(foot[1]-spr.get_height()),*spr.get_size())
+        if not hit.colliderect(app.canvas.get_rect()):return
+        if a.id==app.selected:pygame.draw.ellipse(app.canvas,(248,215,119),(round(foot[0]-9*z),round(foot[1]-3*z),round(18*z),round(5*z)),1)
+        app.canvas.blit(spr,hit);self.hits[a.id]=hit
+        if a.id==app.selected:app.text(('ハル','アオ')[a.id],hit.x,hit.y-13,10)
+    def interior(self,app):
+        s,w=app.canvas,app.world;z=self.zoom;s.fill((67,77,69))
+        # Roofless slanting room: per-tile boards and only low foreground walls.
+        for y in range(7):
+            for x in range(w.house['width']):
+                px,py=self.iso((x,y),w);c=(165+(x+y)%3*4,119+(x+y)%2*3,77)
+                poly(s,c,[(px,py),(px+18*z,py+9*z),(px,py+18*z),(px-18*z,py+9*z)])
+                line(s,(126,89,61),(px-18*z,py+9*z),(px,py+18*z))
+                line(s,(196,151,93),(px,py+2*z),(px+13*z,py+9*z))
+                if (x+y)%2==0:
+                    line(s,(141,98,64),(px-5*z,py+8*z),(px+4*z,py+12*z))
+                    rect(s,(112,79,57),(px+6*z,py+10*z,z,z))
+        for x in range(w.house['width']):
+            px,py=self.iso((x,0),w)
+            poly(s,(112,82,60),[(px,py-23*z),(px+18*z,py-14*z),(px+18*z,py+9*z),(px,py)])
+            line(s,(209,174,117),(px,py-23*z),(px+18*z,py-14*z),2)
+            for yy in (17,10,3):
+                line(s,(94,66,49),(px,py-yy*z),(px+18*z,py+(9-yy)*z))
+                line(s,(157,115,73),(px,py-(yy-1)*z),(px+18*z,py+(10-yy)*z))
+        for y in range(7):
+            px,py=self.iso((0,y),w)
+            poly(s,(134,96,63),[(px-18*z,py-14*z),(px,py-23*z),(px,py),(px-18*z,py+9*z)])
+            for yy in (17,10,3):
+                line(s,(112,78,53),(px-18*z,py+(9-yy)*z),(px,py-yy*z))
+        # Small windows reflect the same world's clock.
+        for cell in ((2,0),(5,0)):
+            px,py=self.iso(cell,w);poly(s,(89,68,53),[(px+2*z,py-18*z),(px+14*z,py-12*z),(px+14*z,py+2*z),(px+2*z,py-4*z)])
+            poly(s,(65,89,121) if w.night() else (151,197,192),[(px+4*z,py-15*z),(px+12*z,py-11*z),(px+12*z,py-2*z),(px+4*z,py-6*z)])
+        # Rug spans the communal hearth and dining area.
+        px,py=self.iso((2,2),w)
+        poly(s,(143,92,76),[(px,py),(px+70*z,py+35*z),(px+16*z,py+62*z),(px-54*z,py+27*z)])
+        poly(s,(196,145,103),[(px,py+5*z),(px+60*z,py+35*z),(px+16*z,py+56*z),(px-44*z,py+27*z)])
+        def block(cell,color,height=12):
+            px,py=self.iso(cell,w);py+=9*z
+            poly(s,tuple(max(0,c-30) for c in color),[(px-14*z,py),(px,py+7*z),(px,py+(7-height)*z),(px-14*z,py-height*z)])
+            poly(s,tuple(max(0,c-15) for c in color),[(px,py+7*z),(px+14*z,py),(px+14*z,py-height*z),(px,py+(7-height)*z)])
+            poly(s,color,[(px,py-(height+7)*z),(px+14*z,py-height*z),(px,py+(7-height)*z),(px-14*z,py-height*z)])
+            return px,py
+        px,py=block((0,1),(157,146,117),24)
+        rect(s,(52,46,42),(px-8*z,py-15*z,15*z,15*z))
+        if w.fire['lit']:
+            for i in range(3):
+                poly(s,(229,147,70) if i%2 else (248,198,99),[(px+(-7+i*5)*z,py),(px+(-4+i*5)*z,py-(10+(int(app.anim*4)+i)%3*2)*z),(px+(i*5)*z,py)])
+        for i in range(2):
+            cell=(1+i,4);bx,by=block(cell,((138,157,113),(113,153,157))[i],5)
+            poly(s,(244,222,180),[(bx-9*z,by-9*z),(bx,by-14*z),(bx+8*z,by-10*z),(bx,by-5*z)])
+        for cell in ((3,3),(4,3),(2,2),(1,2)):
+            cx,cy=block(cell,(132,146,96),5)
+            for dx,dy in ((-10,1),(9,1),(0,6)):
+                line(s,(94,70,48),(cx+dx*z,cy+dy*z),(cx+dx*z,cy+(dy+6)*z),max(1,round(z)))
+            line(s,(204,184,119),(cx-9*z,cy-5*z),(cx,cy-z))
+            line(s,(112,81,52),(cx-12*z,cy-3*z),(cx-12*z,cy-15*z),max(1,round(2*z)))
+            line(s,(112,81,52),(cx-12*z,cy-15*z),(cx,cy-9*z),max(1,round(3*z)))
+        tabletop=[self.iso(c,w) for c in ((2.55,1.6),(4.55,1.6),(4.55,2.6),(2.55,2.6))]
+        for tx,ty in tabletop:
+            line(s,(105,71,47),(tx,ty-2*z),(tx,ty+13*z),max(1,round(2*z)))
+        poly(s,(115,80,49),[(x,y-3*z) for x,y in tabletop])
+        poly(s,(199,153,92),[(x,y-6*z) for x,y in tabletop])
+        for y in (1.85,2.1,2.35):
+            p1=self.iso((2.6,y),w);p2=self.iso((4.5,y),w)
+            line(s,(163,114,66),(p1[0],p1[1]-6*z),(p2[0],p2[1]-6*z))
+        portions=min(2,w.servings+sum(bool((a.action or {}).get('paid')) for a in w.agents if (a.action or {}).get('kind')=='eat'))
+        for i in range(2):
+            tx,ty=self.iso((3+i,2.15),w)
+            pygame.draw.ellipse(s,(225,211,171),(round(tx-5*z),round(ty-9*z),round(10*z),round(5*z)))
+            if i<portions:pygame.draw.ellipse(s,(169,103,60),(round(tx-3*z),round(ty-8*z),round(6*z),round(3*z)))
+        px,py=block((6,1),(152,144,113),18)
+        pygame.draw.ellipse(s,(58,67,62),(round(px-10*z),round(py-24*z),round(20*z),round(11*z)))
+        pygame.draw.ellipse(s,(172,111,68),(round(px-7*z),round(py-22*z),round(14*z),round(5*z)))
+        if w.kitchen['paid']:
+            for i in range(2):
+                rect(s,(213,209,179),(px+(i*5-3)*z,py-(27+(app.anim*6+i*7)%10)*z,2*z,3*z))
+        bx,by=block((6,5),(145,105,66),12)
+        for yy in (-8,-3):
+            line(s,(91,63,45),(bx,by+yy*z),(bx+12*z,by+(yy-6)*z))
+            rect(s,(221,186,102),(bx+5*z,by+(yy-4)*z,2*z,z))
+        line(s,(203,164,103),(bx-11*z,by-12*z),(bx,by-7*z))
+        rect(s,(104,82,59),(bx-4*z,by-19*z,6*z,3*z))
+        if w.furniture['complete']:
+            bx,by=block((8,2),(168,125,72),23)
+            for yy in (-16,-9,-2):
+                line(s,(104,71,45),(bx,by+yy*z),(bx+12*z,by+(yy-6)*z))
+                rect(s,(230,192,110),(bx+5*z,by+(yy-4)*z,2*z,z))
+            line(s,(225,182,108),(bx,by-18*z),(bx,by+3*z))
+        actors=sorted((a for a in w.agents if w.inside(a)),key=lambda a:sum(a.place['cell']))
+        for a in actors:
+            px,py=self.iso(app.place(a)['cell'],w);act=a.action or {}
+            moving=tuple(a.place['cell'])!=tuple(act.get('target',a.place['cell']))
+            kind='move' if moving else {'rest':'rest','eat':'eat','sleep':'sleep','cook':'cook','craft':'build'}.get(act.get('kind'),'idle')
+            self.actor(app,a,(px,py+12*z),kind,'up' if kind=='cook' else 'down',z)
+        for p in w.pets:
+            if p['place']['zone']!='cabin':continue
+            px,py=self.iso(p['place']['cell'],w);spr=scale(pet_art(p['kind'],p['pose'],int(app.anim*3)%2,p['id']),z*.5)
+            s.blit(spr,(round(px-spr.get_width()/2),round(py+12*z-spr.get_height())))
+        app.text(w.house['name']+' ／ 屋根なし室内',14,46,14,CREAM)
+        names='・'.join(('ハル','アオ')[a.id] for a in actors) or 'いまは留守です'
+        app.text('室内：'+names,14,65,10,CREAM)
