@@ -80,8 +80,16 @@ class SideApp:
         self.savefile=Path(savefile);self.notice='家をクリックすると、室内を観察できます。'
         self.audio=SideAudio('sideview-settings/audio-settings.json') if audio else None
         self.factor=2;self.offset=(0,0)
+        self.text_cache={}
+        self.scaled_canvas=None
     def text(self,value,x,y,size=11,color=INK):
-        self.canvas.blit(self.fonts[size].render(str(value),False,color),(round(x),round(y)))
+        key=(str(value),size,tuple(color))
+        image=self.text_cache.get(key)
+        if image is None:
+            if len(self.text_cache)>=256:self.text_cache.clear()
+            image=self.fonts[size].render(key[0],False,color)
+            self.text_cache[key]=image
+        self.canvas.blit(image,(round(x),round(y)))
     def wrap(self,value,x,y,width=170,size=10,maxlines=5):
         line='';lines=0
         for c in value:
@@ -186,7 +194,12 @@ class SideApp:
         rect(self.canvas,CREAM,(0,380,640,20));self.text(self.notice[:70],7,384,9)
         size=self.screen.get_size();self.factor=max(1,min(size[0]//640,size[1]//400))
         self.offset=((size[0]-640*self.factor)//2,(size[1]-400*self.factor)//2)
-        self.screen.fill((37,42,43));self.screen.blit(pygame.transform.scale(self.canvas,(640*self.factor,400*self.factor)),self.offset)
+        scaled_size=(640*self.factor,400*self.factor)
+        if self.scaled_canvas is None or self.scaled_canvas.get_size()!=scaled_size:
+            self.scaled_canvas=pygame.transform.scale(self.canvas,scaled_size)
+        else:
+            pygame.transform.scale(self.canvas,scaled_size,self.scaled_canvas)
+        self.screen.fill((37,42,43));self.screen.blit(self.scaled_canvas,self.offset)
     def info(self):
         w=self.world;a=w.agents[self.selected]
         rect(self.canvas,CREAM,(444,43,192,333));pygame.draw.rect(self.canvas,WOOD,(444,43,192,333),1)
