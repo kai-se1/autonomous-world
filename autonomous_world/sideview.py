@@ -1,7 +1,7 @@
 """Playable side-view observer. Run with python -m autonomous_world.sideview."""
 import argparse,json,math,time
 from pathlib import Path
-from .sideworld import SideWorld,NAMES,LABELS
+from .sideworld import SideWorld,NAMES,LABELS,DECORATIONS
 INK=(52,48,49)
 CREAM=(248,237,205)
 WOOD=(114,78,54)
@@ -75,13 +75,22 @@ class SideApp:
         self.canvas=pygame.Surface((640,400));self.world=world or SideWorld()
         self.fonts={n:pygame.font.SysFont('meiryo,yugothic,msgothic,noto sans cjk jp',n) for n in (9,10,11,12,14,18)}
         self.scene=Scene();self.selected=0;self.follow=False;self.follow_question=False;self.asked=None
+        self.furniture_panel=False
         self.panel=False;self.history_panel=False;self.sound_panel=False;self.paused=False;self.speed=1;self.running=True
         self.previous_places={};self.controls={};self.mouse=(0,0);self.drag=None;self.anim=0.;self.accumulator=0.;self.fps=0
         self.savefile=Path(savefile);self.notice='家をクリックすると、室内を観察できます。'
         self.audio=SideAudio('sideview-settings/audio-settings.json') if audio else None
         self.factor=2;self.offset=(0,0)
+        self.text_cache={}
+        self.scaled_canvas=None
     def text(self,value,x,y,size=11,color=INK):
-        self.canvas.blit(self.fonts[size].render(str(value),False,color),(round(x),round(y)))
+        key=(str(value),size,tuple(color))
+        image=self.text_cache.get(key)
+        if image is None:
+            if len(self.text_cache)>=256:self.text_cache.clear()
+            image=self.fonts[size].render(key[0],False,color)
+            self.text_cache[key]=image
+        self.canvas.blit(image,(round(x),round(y)))
     def wrap(self,value,x,y,width=170,size=10,maxlines=5):
         line='';lines=0
         for c in value:
@@ -102,9 +111,13 @@ class SideApp:
         elif key.startswith('speed:'):self.speed=int(key.split(':')[1]);self.paused=False
         elif key=='outside':self.scene.leave();self.follow=False;self.follow_question=False
         elif key=='house':self.scene.enter();self.follow_question=False
-        elif key=='panel':self.panel=not self.panel;self.sound_panel=False
+        elif key=='furniture':self.furniture_panel=not self.furniture_panel;self.panel=False;self.sound_panel=False
+        elif key.startswith('decorate:'):
+            _,kind=key.split(':',1)
+            _,self.notice=w.place_decoration(kind)
+        elif key=='panel':self.panel=not self.panel;self.sound_panel=False;self.furniture_panel=False
         elif key=='history':self.history_panel=not self.history_panel
-        elif key=='audio':self.sound_panel=not self.sound_panel;self.panel=False
+        elif key=='audio':self.sound_panel=not self.sound_panel;self.panel=False;self.furniture_panel=False
         elif key=='follow':self.follow=not self.follow;self.asked=None
         elif key=='yes-follow':self.scene.enter();self.follow_question=False
         elif key=='no-follow':self.follow=False;self.follow_question=False
@@ -173,12 +186,14 @@ class SideApp:
         self.button('save','保存 F5',(144,3,50,18));self.button('load','読込 F9',(198,3,50,18))
         self.button('panel','情報 Tab',(252,3,57,18),self.panel);self.button('audio','音 A',(313,3,40,18),self.sound_panel)
         self.button('follow','追従 F',(357,3,47,18),self.follow);self.button('reset','全景へ',(408,3,45,18))
+        if self.scene.room:self.button('furniture','家具',(546,3,42,18),self.furniture_panel)
         if self.scene.room:self.button('outside','外へ戻る Esc',(459,3,84,18))
         h=self.world.hour();self.text(f'第{int((16+self.world.tick/100)//24)+1}日  {int(h):02}:{int(h%1*60):02}  '+label(self.world),8,24,10)
         self.text('ドラッグ：移動 ／ ホイール：拡大 ／ 家：室内 ／ 空白：停止',198,24,9)
         self.text(f'{self.fps:.0f} FPS',586,6,9)
         if self.panel:self.info()
         if self.sound_panel:self.sounds()
+        if self.furniture_panel and self.scene.room:self.furniture_menu()
         if self.follow_question:
             rect(self.canvas,CREAM,(139,149,362,88));pygame.draw.rect(self.canvas,WOOD,(139,149,362,88),2)
             self.text(NAMES[self.selected]+'が小屋に入りました。室内へ追従しますか？',154,163,11)
@@ -186,7 +201,22 @@ class SideApp:
         rect(self.canvas,CREAM,(0,380,640,20));self.text(self.notice[:70],7,384,9)
         size=self.screen.get_size();self.factor=max(1,min(size[0]//640,size[1]//400))
         self.offset=((size[0]-640*self.factor)//2,(size[1]-400*self.factor)//2)
-        self.screen.fill((37,42,43));self.screen.blit(pygame.transform.scale(self.canvas,(640*self.factor,400*self.factor)),self.offset)
+        scaled_size=(640*self.factor,400*self.factor)
+        if self.scaled_canvas is None or self.scaled_canvas.get_size()!=scaled_size:
+            self.scaled_canvas=pygame.transform.scale(self.canvas,scaled_size)
+        else:
+            pygame.transform.scale(self.canvas,scaled_size,self.scaled_canvas)
+        self.screen.fill((37,42,43));self.screen.blit(self.scaled_canvas,self.offset)
+    def furniture_menu(self):
+        rect(self.canvas,CREAM,(431,44,205,132))
+        pygame.draw.rect(self.canvas,WOOD,(431,44,205,132),1)
+        self.text('家具を作って壁際に設置',439,51,11)
+        self.text('快適さ '+str(self.world.comfort())+' / 80',439,68,10)
+        for index,(kind,item) in enumerate(DECORATIONS.items()):
+            y=85+index*27
+            self.button('decorate:'+kind,item['name']+' 木材'+str(item['wood']),(439,y,151,22),kind in self.world.decorations)
+            if kind in self.world.decorations:self.text('設置済',594,y+4,9)
+
     def info(self):
         w=self.world;a=w.agents[self.selected]
         rect(self.canvas,CREAM,(444,43,192,333));pygame.draw.rect(self.canvas,WOOD,(444,43,192,333),1)
