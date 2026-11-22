@@ -83,6 +83,28 @@ class SideViewTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.app=SideApp(savefile=Path(self.temp.name)/'new.json',audio=False)
         self.app.render()
     def tearDown(self):self.app.close();self.temp.cleanup()
+    def test_cached_text_and_scaled_canvas_follow_changes(self):
+        import pygame
+        a=self.app
+        a.canvas.fill((0,0,0))
+        a.text('cache test',10,10,11,(255,255,255))
+        expected=a.fonts[11].render('cache test',False,(255,255,255))
+        self.assertEqual(pygame.image.tostring(a.canvas.subsurface((10,10,*expected.get_size())),'RGB'),
+                         pygame.image.tostring(expected,'RGB'))
+        cached=a.text_cache[('cache test',11,(255,255,255))]
+        a.text('cache test',10,10,11,(255,255,255))
+        self.assertIs(cached,a.text_cache[('cache test',11,(255,255,255))])
+        a.text('cache test',10,10,11,(200,100,50))
+        self.assertIn(('cache test',11,(200,100,50)),a.text_cache)
+        a.render()
+        scaled=a.scaled_canvas
+        a.render()
+        self.assertIs(scaled,a.scaled_canvas)
+        a.screen=pygame.display.set_mode((1920,1200),pygame.RESIZABLE)
+        a.render()
+        self.assertEqual(a.scaled_canvas.get_size(),(1920,1200))
+        self.assertEqual(pygame.image.tostring(a.scaled_canvas,'RGB'),
+                         pygame.image.tostring(pygame.transform.scale(a.canvas,(1920,1200)),'RGB'))
     def test_click_house_escape_and_camera_restore_preserve_world(self):
         import pygame
         a=self.app;a.scene.x=78.5;a.scene.zoom=1.4;a.render()
