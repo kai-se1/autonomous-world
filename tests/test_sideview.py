@@ -158,7 +158,11 @@ class SideAudioIntegrationTests(unittest.TestCase):
         self.assertEqual(state,a.world.state())
     def test_headless_entry_does_not_import_pygame(self):
         import subprocess,sys
-        result=subprocess.run([sys.executable,'-c','import autonomous_world.sideview,sys; assert "pygame" not in sys.modules'],capture_output=True)
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[1].as_posix()
+        code=('import sys; sys.path.insert(0, "'+root+'"); '
+              'import autonomous_world.sideview; assert "pygame" not in sys.modules')
+        result=subprocess.run([sys.executable,'-c',code],capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
 class SideAtomicTests(unittest.TestCase):
