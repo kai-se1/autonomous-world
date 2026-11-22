@@ -7,8 +7,8 @@
 1. [GitHub公式手順](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners)でWindows用セルフホストランナーをこのリポジトリに登録し、autonomous-world ラベルを付けます。ランナーは専用環境で起動してください。
 2. ランナーを起動するユーザーで、Codex CLIにChatGPTでログインし、MXCが使えること、Git、gh、Python 3.11とpygameが利用できることを確認します。gh をPATHに含め、AUTONOMOUS_WORLD_CODEX_EXE にCodex CLIの実行ファイルの絶対パスを設定します。
 3. ランナー起動前に、既存Python環境のディレクトリを AUTONOMOUS_WORLD_PYTHON_HOME に設定します。python.exe とpygameが必要です。これはプロセス環境変数であり、システム設定の変更は不要です。
-4. 同じシェルで RUNNER_TEMP をランナーの _work\_temp に設定し、Pythonで automation/issue_worker.py --start-session を実行します。続けてランナーを手動起動します。セッションは3時間または3件で停止します。3時間の上限まで45分未満の場合は新しいIssueを開始しません。
-5. 前回の実行が中断された場合、session.json の running が残ります。実際の子プロセスとGitHubのPR・ブランチを確認し、重複実行の危険がなくなった後に手動で復旧してください。
+4. リポジトリで Pythonで automation/issue_worker.py --start-session を実行します。続けてランナーを手動起動します。セッションは3時間または3件で停止します。3時間の上限まで45分未満の場合は新しいIssueを開始しません。セッションはユーザープロファイル下の .autonomous-world-worker\session.json に保存され、ジョブ開始時にランナーが一時フォルダを空にしても残ります。保存場所は AUTONOMOUS_WORLD_SESSION_HOME で変更できます。RUNNER_TEMP の手動設定は不要です。
+5. 前回の実行が中断された場合、.autonomous-world-worker\session.json の running が残ります。実際の子プロセスとGitHubのPR・ブランチを確認し、重複実行の危険がなくなった後に手動で復旧してください。
 
 ## 確認方法
 
