@@ -2,6 +2,7 @@
 from functools import lru_cache
 import math
 import pygame
+from .sideworld import DECORATIONS
 from .pixelart import person
 from .hearth_view import pet_art,sleeper
 from .cabin_view import resident as meal_sprite
@@ -77,6 +78,34 @@ def house_art(expanded,night,frame=0):
         rect(s,(129,157,76),(x,76,7,3))
     return s
 
+@lru_cache(maxsize=32)
+def hearth_glow(z):
+    surface=pygame.Surface((round(76*z),round(48*z)),pygame.SRCALPHA)
+    pygame.draw.ellipse(surface,(245,162,71,45),surface.get_rect())
+    return surface
+
+@lru_cache(maxsize=3)
+def decoration_art(kind):
+    surface=pygame.Surface((30,40),pygame.SRCALPHA)
+    if kind=='bookshelf':
+        rect(surface,(93,61,43),(3,4,24,33))
+        rect(surface,(178,129,77),(5,6,20,29))
+        for y in (14,23,32):
+            line(surface,(91,60,43),(5,y),(25,y),2)
+        for i,color in enumerate(((135,74,61),(91,125,104),(213,175,94),(112,107,151))):
+            rect(surface,color,(6+i*5,7,4,7))
+            rect(surface,color,(6+i*5,16,4,6))
+    elif kind=='lamp':
+        rect(surface,(81,61,44),(13,17,4,19))
+        rect(surface,(124,89,55),(8,35,14,3))
+        poly(surface,(245,194,99),[(7,7),(23,7),(27,18),(3,18)])
+        line(surface,(255,226,156),(8,9),(22,9),2)
+    else:
+        rect(surface,(149,90,61),(9,28,12,9))
+        poly(surface,(79,128,85),[(15,28),(4,18),(9,10),(14,18),(18,6),(25,13),(19,25)])
+        line(surface,(137,170,102),(15,28),(17,12),2)
+    return surface
+
 class Scene:
     def __init__(self):
         self.x=79.;self.y=14.;self.zoom=1.25;self.room=False;self.outdoor=None
@@ -102,7 +131,7 @@ class Scene:
         daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
         def color(day,night):
             t=round(daylight*12)/12;return tuple(round(a*t+b*(1-t)) for a,b in zip(day,night))
-        sky=color((143,199,213),(39,55,83));s.fill(sky)
+        sky=color((169,201,217),(39,55,83));s.fill(sky)
         for y,c in ((80,color((160,207,214),(43,61,86))),(145,color((186,215,207),(54,72,91))),(200,color((201,218,194),(62,83,94)))):
             rect(s,c,(0,y,640,400-y))
         if daylight<.3:
@@ -146,6 +175,15 @@ class Scene:
                 line(s,color((132,168,77),(73,117,72)),(px,py),(px+tw,endy),max(1,round(2*z)))
             self.terrain_image=s;self.terrain_key=key;s=target
         s.blit(self.terrain_image,(0,0))
+        # Snow follows the walkable surface without changing terrain or paths.
+        for snow_x in range(left,right):
+            px,py=self.project(snow_x,w.ground(snow_x))
+            next_y=self.project(snow_x+1,w.ground(min(w.width-1,snow_x+1)))[1]
+            line(s,(226,236,229),(px,py),(px+16*z,next_y),max(2,round(3*z)))
+        for i in range(35):
+            sx=(i*83+int(time*5))%640
+            sy=(i*67+int(time*(8+i%4)))%340+40
+            rect(s,(235,242,239),(sx,sy,2,2))
         for x in range(left,right):
             px,py=self.project(x,w.ground(x))
             if x%3==0:
@@ -191,6 +229,9 @@ class Scene:
         image=scale(house_art(w.house['expanded'],w.night()),z)
         self.house_hit=pygame.Rect(round(hx+(16-62)*z),round(hy-image.get_height()+5*z),*image.get_size())
         s.blit(image,self.house_hit)
+        # A snow cap on the roof follows the camera and house expansion.
+        roof_y=self.house_hit.top+round(12*z)
+        line(s,(224,235,230),(self.house_hit.left+round(28*z),roof_y),(self.house_hit.right-round(27*z),roof_y),max(2,round(3*z)))
         # Extension changes the real house dimensions only once work completes.
         p=w.project
         if not p['complete']:
@@ -255,6 +296,21 @@ class Scene:
         for cell in ((2,0),(5,0)):
             px,py=self.iso(cell,w);poly(s,(89,68,53),[(px+2*z,py-18*z),(px+14*z,py-12*z),(px+14*z,py+2*z),(px+2*z,py-4*z)])
             poly(s,(65,89,121) if w.night() else (151,197,192),[(px+4*z,py-15*z),(px+12*z,py-11*z),(px+12*z,py-2*z),(px+4*z,py-6*z)])
+        # Snow seen through the windows and warm light around the hearth.
+        for cell in ((2,0),(5,0)):
+            px,py=self.iso(cell,w)
+            for dx,dy in ((5,-13),(9,-10),(7,-7)):
+                rect(s,(230,239,232),(px+dx*z,py+dy*z,z,z))
+        if w.fire['lit']:
+            px,py=self.iso((0,1),w)
+            glow=hearth_glow(z)
+            s.blit(glow,(round(px-38*z),round(py-26*z)))
+        for kind in w.decorations:
+            item=DECORATIONS.get(kind)
+            if item is None:continue
+            px,py=self.iso(item['cell'],w)
+            sprite=scale(decoration_art(kind),z*.7)
+            s.blit(sprite,(round(px-sprite.get_width()/2),round(py-sprite.get_height())))
         # Rug spans the communal hearth and dining area.
         px,py=self.iso((2,2),w)
         poly(s,(143,92,76),[(px,py),(px+70*z,py+35*z),(px+16*z,py+62*z),(px-54*z,py+27*z)])
