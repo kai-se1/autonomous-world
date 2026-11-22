@@ -6,6 +6,11 @@ import random,math,json,os
 
 FORMAT='autonomous-world-sideview'
 VERSION=1
+DECORATIONS={
+    'bookshelf':dict(name='本棚',wood=4,cell=(5,0)),
+    'lamp':dict(name='ランプ',wood=2,cell=(6,0)),
+    'plant':dict(name='鉢植え',wood=3,cell=(7,0)),
+}
 NAMES=('ハル','アオ')
 LABELS={'wood':'木材','stone':'石材','food':'食料'}
 def clock_hour(tick):return (16+tick/100)%24
@@ -51,6 +56,7 @@ class SideWorld:
         self.house=dict(id='cabin',name='こもれびの小屋',x=72,width=8,height=7,expanded=False)
         self.project=dict(paid=False,progress=0,total=120,complete=False,cost=dict(wood=8,stone=4))
         self.furniture=dict(complete=False,paid=False,progress=0,total=48,cost=dict(wood=4,stone=0))
+        self.decorations=[]
         self.stock=dict(food=4,wood=0,stone=0);self.servings=0
         self.kitchen=dict(chef=None,paid=False,progress=0)
         self.fire=dict(lit=True,remaining=900,fuel=3)
@@ -69,8 +75,18 @@ class SideWorld:
         return self.heights[i]*(1-t)+self.heights[min(self.width-1,i+1)]*t
     def door(self):return self.house['x']+1
     def cells(self):
-        return dict(door=(4,6),cook=(6,2),craft=(6,4),chair0=(3,3),chair1=(4,3),bed0=(1,4),bed1=(2,4),warm0=(2,2),warm1=(1,2))
+        return dict(door=(4,6),cook=(6,2),craft=(6,4),chair0=(3,3),chair1=(4,3),bed0=(1,4),bed1=(2,4),warm0=(2,2),warm1=(1,2),lounge0=(7,2),lounge1=(7,3))
     def blocked(self):return {(0,1),(1,1),(3,2),(4,2),(6,1),(7,1),(1,5),(2,5),(6,5)}|({(8,2)} if self.furniture['complete'] else set())
+    def comfort(self):
+        return 50+10*len(self.decorations)
+    def place_decoration(self,kind):
+        if kind not in DECORATIONS:return False,'家具が見つかりません'
+        if kind in self.decorations:return False,'設置済みです'
+        cost=DECORATIONS[kind]['wood']
+        if self.stock['wood']<cost:return False,'木材が足りません'
+        self.stock['wood']-=cost
+        self.decorations.append(kind)
+        return True,DECORATIONS[kind]['name']+'を壁際に設置しました'
     def inside(self,a):return a.place['zone']=='cabin'
     def occupied(self,exclude):return {tuple(a.place['cell']) for a in self.agents if a.id!=exclude and self.inside(a)}
     def route_room(self,start,goal,occupied=()):
@@ -101,6 +117,9 @@ class SideWorld:
         h,f=a.needs['hunger']/100,a.needs['fatigue']/100;p=a.personality
         night=self.night();costs=self.project['cost'] if not self.project['paid'] else self.furniture['cost']
         needed={k:max(0,v-self.stock[k]-a.inventory[k]) for k,v in costs.items()}
+        if self.project['complete'] and self.furniture['complete']:
+            remaining=[item['wood'] for kind,item in DECORATIONS.items() if kind not in self.decorations]
+            if remaining:needed['wood']=max(needed.get('wood',0),min(remaining)-self.stock['wood']-a.inventory['wood'])
         if self.fire['fuel']<=1:needed['wood']=max(needed.get('wood',0),3-self.stock['wood']-a.inventory['wood'])
         choices=[]
         def add(kind,n,g,person,cost,reason,**data):
@@ -161,7 +180,11 @@ class SideWorld:
                 if self.room_job(a,'craft','craft','部屋で使う収納家具を作ろう'):return
             if self.tick>a.committed and 7<=self.hour()<21:
                 self.room_job(a,'exit','door','ひと休みできたから、外の仕事へ戻ろう');return
-            self.room_job(a,'rest','warm'+str(a.id),'暖炉のそばで、仲間とゆっくりくつろごう');return
+            if self.decorations:
+                self.room_job(a,'rest','lounge'+str(a.id),'家具のそばでゆっくりくつろごう')
+            else:
+                self.room_job(a,'rest','warm'+str(a.id),'暖炉のそばで、仲間とゆっくりくつろごう')
+            return
         action=a.action;target=tuple(action['target']);pos=tuple(a.place['cell'])
         if pos!=target:
             if self.tick%3:return
@@ -205,7 +228,7 @@ class SideWorld:
                 project['complete']=True;self.metrics['crafted']+=1;self.log(a,'crafted','収納家具を作って壁際へ置いた');self.release(a);a.action=None;a.goal='森の探索と暮らし'
         else:
             a.needs['fatigue']=max(0,a.needs['fatigue']-(.22 if kind=='sleep' else .10))
-            a.needs['comfort']=min(100,a.needs['comfort']+.12)
+            a.needs['comfort']=min(100,a.needs['comfort']+.12+.04*len(self.decorations))
             other=any(b.id!=a.id and self.inside(b) for b in self.agents)
             if other:a.needs['social']=max(0,a.needs['social']-.10)
             if (a.needs['hunger']>65 or (kind=='sleep' and not self.night() and a.needs['fatigue']<25) or (kind=='rest' and self.tick>a.committed)):
@@ -269,7 +292,7 @@ class SideWorld:
                     pet['place']=dict(zone='cabin',cell=[p['cell'][0]+(.45 if pet['id'] else -.45),p['cell'][1]+.6])
     def state(self):
         return dict(format=FORMAT,version=VERSION,seed=self.seed,tick=self.tick,width=self.width,
-                    heights=self.heights,resources=self.resources,house=self.house,project=self.project,furniture=self.furniture,
+                    heights=self.heights,resources=self.resources,house=self.house,project=self.project,furniture=self.furniture,decorations=self.decorations,
                     stock=self.stock,servings=self.servings,kitchen=self.kitchen,fire=self.fire,leases=self.leases,
                     metrics=self.metrics,events=self.events,agents=[asdict(a) for a in self.agents],pets=self.pets,rng=self.rng.getstate())
     def save(self,path):
