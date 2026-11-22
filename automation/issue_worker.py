@@ -11,7 +11,11 @@ from pathlib import Path
 
 REPO = "kai-se1/autonomous-world"
 ROOT = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "autonomous-world-worker"
-SESSION = ROOT / "session.json"
+# The runner empties RUNNER_TEMP at the start of every job, so the session
+# file must live outside it or the next job finds "No manually started session".
+SESSION_DIR = Path(os.environ.get(
+    "AUTONOMOUS_WORLD_SESSION_HOME", Path.home() / ".autonomous-world-worker"))
+SESSION = SESSION_DIR / "session.json"
 
 
 def call(args, *, cwd=None, env=None, timeout=90, input_text=None):
@@ -61,6 +65,7 @@ def save_session(state):
 
 
 def start_session():
+    SESSION.parent.mkdir(parents=True, exist_ok=True)
     ROOT.mkdir(parents=True, exist_ok=True)
     previous = json.loads(SESSION.read_text(encoding="utf-8")) if SESSION.exists() else {}
     if previous.get("running"):
