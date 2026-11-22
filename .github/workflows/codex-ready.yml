@@ -1,0 +1,28 @@
+name: Codex issue worker
+on:
+  issues:
+    types: [labeled]
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+concurrency:
+  group: autonomous-world-codex
+  queue: max
+jobs:
+  implement:
+    if: github.repository == 'kai-se1/autonomous-world' && github.event.label.name == 'codex-ready' && github.actor == 'kai-se1' && github.event.issue.pull_request == null
+    runs-on: [self-hosted, Windows, X64, autonomous-world]
+    timeout-minutes: 45
+    steps:
+      - name: Check out trusted worker
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Process one approved issue
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: "& (Join-Path $env:AUTONOMOUS_WORLD_PYTHON_HOME 'python.exe') automation/issue_worker.py"
