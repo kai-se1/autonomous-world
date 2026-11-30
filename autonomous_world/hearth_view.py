@@ -80,31 +80,80 @@ def sleeper(agent_id,frame):
     return s
 
 
-@lru_cache(maxsize=24)
-def pet_art(kind,pose,frame=0,variant=0):
-    s=surface((32,26));cat=kind=='cat'
-    color=(194,150,100) if not cat else (201,158,115) if variant==1 else (141,145,151)
-    dark=shade(color,-44);light=shade(color,26)
-    if cat and variant==2 and pose!='walk':
-        rect(s,(146,108,97),(1,14,30,12));rect(s,(216,174,139),(2,13,28,10))
-        rect(s,(240,208,164),(5,14,21,1))
-    pygame.draw.ellipse(s,(70,61,49,45),(3,20,27,5))
-    if pose=='walk':
-        rect(s,dark,(6,17+frame%2,4,6));rect(s,dark,(23,18-frame%2,3,5))
-        pygame.draw.ellipse(s,color,(6,10,22,11));rect(s,color,(3,9,4,10))
-    else:
-        pygame.draw.ellipse(s,dark,(4,8,26,16));pygame.draw.ellipse(s,color,(5,7,24,15))
-        pygame.draw.arc(s,light,(8,10,20,12),3.1,6.1,3)
-    pygame.draw.ellipse(s,color,(3,6,16,14))
+@lru_cache(maxsize=32)
+def pet_art(kind, pose, frame=0, variant=0):
+    s = surface((32, 26))
+    cat = kind == 'cat'
+    walking = pose == 'walk'
+    frame %= 2
+    color = ((218, 154, 104) if variant == 1 else (158, 161, 178)) if cat else (206, 151, 103)
+    outline = (89, 63, 59) if not cat or variant == 1 else (73, 70, 89)
+    shade_fur = shade(color, -29)
+    cream = (249, 222, 181) if not cat or variant == 1 else (229, 225, 225)
+    ellipse = pygame.draw.ellipse
+    pygame.draw.ellipse(s, (70, 61, 49, 55), (2, 21, 28, 5))
+    if cat and variant == 2 and not walking:
+        ellipse(s, (146, 108, 97), (1, 16, 31, 10))
+        ellipse(s, (216, 174, 139), (2, 15, 29, 9))
+
+    if walking:
+        # Tail tips move on alternate steps and the paws swap heights.
+        tip = 5 + 2*frame if cat else 9 + 3*frame
+        tail = [(24, 15), (28, 12), (29, tip)]
+        pygame.draw.lines(s, outline, False, tail, 5)
+        pygame.draw.lines(s, shade_fur, False, tail, 3)
+        pygame.draw.circle(s, shade_fur, tail[-1], 1)
+        for x, y in ((9, 18+frame), (22, 19-frame)):
+            ellipse(s, outline, (x, y, 6, 6))
+            rect(s, cream, (x+1, y+3, 4, 2))
+
+    top = 9 if walking else 10-frame
+    ellipse(s, outline, (6, top, 23, 24-top))
+    ellipse(s, color, (7, top+1, 21, 22-top))
+    ellipse(s, shade(color, 18), (14, top+2, 11, 4))
+    if not walking:
+        # Curled tails wrap around the front of the sleeping body.
+        tail = [(26, 15), (27, 19), (24, 21), (19-frame, 21)]
+        pygame.draw.lines(s, outline, False, tail, 5)
+        pygame.draw.lines(s, shade_fur, False, tail, 3)
+        pygame.draw.circle(s, cream, tail[-1], 2)
+
+    y = (5-frame) if walking else 8
     if cat:
-        poly(s,dark,[(3,12),(4,1),(10,7)]);poly(s,dark,[(12,7),(18,1),(18,13)])
-        poly(s,(219,163,150),[(5,7),(5,4),(8,7)]);poly(s,(219,163,150),[(14,7),(17,4),(17,8)])
-        rect(s,(100,78,70),(11,14,2,1))
+        poly(s, outline, [(3, y+8), (3, y-4), (10, y+1), (14, y+1),
+                          (20, y-4), (21, y+10)])
+        poly(s, (228, 155, 154), [(4, y+3), (4, y-1), (8, y+2)])
+        poly(s, (228, 155, 154), [(16, y+2), (19, y-1), (19, y+4)])
+    ellipse(s, outline, (3, y, 18, 16))
+    ellipse(s, color, (4, y+1, 16, 14))
+    if cat:
+        for x, h in ((9, 2), (12, 3), (15, 2)):
+            rect(s, shade_fur, (x, y+2, 1, h))
     else:
-        rect(s,dark,(2,7,5,10));rect(s,dark,(16,7,4,10));rect(s,light,(8,12,8,5))
-        rect(s,(80,64,56),(11,12,3,2));rect(s,(141,91,75),(9,18,9,2))
-    for x in (7,14):
-        rect(s,(74,62,55),(x,11,2,1 if pose!='walk' else 2))
+        for x, dy in ((1, 0), (17, 1)):
+            ellipse(s, outline, (x, y+2+dy, 6, 11))
+            ellipse(s, (153, 99, 76), (x+1, y+3+dy, 4, 8))
+        ellipse(s, cream, (10, y+2, 4, 7))
+
+    ellipse(s, cream, (7, y+9, 11, 5))
+    for x in (8, 15):
+        if walking or pose == 'lap':
+            if cat:
+                ellipse(s, (62, 54, 60), (x, y+5, 4, 5))
+                rect(s, (184, 158, 94), (x+1, y+6, 2, 3))
+                rect(s, (62, 54, 60), (x+2, y+6, 1, 2))
+            else:
+                ellipse(s, (53, 43, 49), (x, y+5, 4, 5))
+                rect(s, (255, 247, 220), (x+1, y+5, 1, 2))
+        else:
+            pygame.draw.lines(s, outline, False, [(x, y+7), (x+1, y+8), (x+3, y+7)])
+    rect(s, (165, 91, 106) if cat else outline, (11, y+10, 3, 2))
+    if cat:
+        for x in (4, 17):
+            rect(s, outline, (x, y+11, 3, 1))
+            rect(s, shade_fur, (x, y+13, 2, 1))
+    elif walking:
+        rect(s, (226, 128, 134), (12, y+13, 2, 2))
     return s
 
 

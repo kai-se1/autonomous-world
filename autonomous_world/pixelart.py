@@ -134,8 +134,62 @@ def resource_sprite(kind, variant=0):
     return s
 
 
+def winter_details(s, agent_id, direction, y, mood, blink, sway):
+    haru = agent_id == 0
+    wool = (184, 75, 79) if haru else (61, 133, 154)
+    trim = (247, 180, 122) if haru else (166, 224, 214)
+    dark = shade(wool, -45)
+    poly(s, dark, [(5, 10+y), (7, 4+y), (11, 2+y), (22, 2+y),
+                   (26, 5+y), (28, 10+y), (26, 12+y), (6, 12+y)])
+    poly(s, wool, [(7, 8+y), (9, 4+y), (13, 3+y), (22, 3+y),
+                   (25, 6+y), (26, 9+y)])
+    pygame.draw.circle(s, trim, (14 if haru else 20, 3+y), 2)
+    rect(s, trim, (6, 9+y, 21, 2))
+    for x in (9, 13, 17, 21, 25):
+        rect(s, wool, (x, 10+y, 1, 2))
+    # Two small locks under the brim, with Ao's longer bob at the sides.
+    hair = appearance(agent_id).hair
+    if direction != 'up':
+        poly(s, hair, [(7, 11+y), (17, 11+y), (12, 14+y), (8, 15+y)])
+        poly(s, shade(hair, 24), [(9, 11+y), (15, 11+y), (10, 13+y)])
+        if not haru:
+            rect(s, shade(hair, 28), (25, 13+y, 2, 6))
+
+        shift = {'left': -2, 'right': 2}.get(direction, 0)
+        iris = (103, 73, 48) if haru else (58, 87, 123)
+        for x in (12+shift, 21+shift):
+            if blink or mood == 'sleepy':
+                pygame.draw.lines(s, INK, False, [(x-2, 17+y), (x, 18+y), (x+2, 17+y)])
+            else:
+                pygame.draw.ellipse(s, INK, (x-2, 14+y, 5, 6))
+                rect(s, iris, (x-1, 17+y, 3, 2))
+                rect(s, (255, 248, 224), (x-1, 15+y, 2, 2))
+                if mood == 'hungry':
+                    pygame.draw.line(s, hair, (x-2, 12+y), (x+1, 13+y))
+        for x in (10+shift, 22+shift):
+            pygame.draw.ellipse(s, (228, 137, 131), (x-2, 19+y, 4, 3))
+        mouth = (143, 75, 73)
+        if mood == 'happy':
+            pygame.draw.ellipse(s, mouth, (15+shift, 20+y, 4, 3))
+            rect(s, (243, 155, 145), (16+shift, 22+y, 2, 1))
+        else:
+            rect(s, mouth, (16+shift, 21+y, 2, 1))
+
+    tail_x = 9 if direction == 'right' else 20
+    poly(s, dark, [(tail_x, 26+y), (tail_x+5, 26+y),
+                   (tail_x+5+sway, 34+y), (tail_x+sway, 34+y)])
+    rect(s, wool, (tail_x+1, 27+y, 3, 5))
+    rect(s, trim, (tail_x+1+sway, 32+y, 3, 1))
+    pygame.draw.ellipse(s, dark, (8, 23+y, 18, 6))
+    rect(s, wool, (9, 24+y, 16, 3))
+    rect(s, trim, (10, 24+y, 13, 1))
+    if direction != 'up':
+        rect(s, (249, 216, 152), (16, 31+y, 2, 2))
+        rect(s, (249, 216, 152), (16, 35+y, 2, 1))
+
+
 @lru_cache(maxsize=4096)
-def person(agent_id, active='idle', direction='down', frame=0, mood='normal'):
+def person(agent_id, active='idle', direction='down', frame=0, mood='normal', blink=None):
     s = surface((32,48))
     look = appearance(agent_id)
     hair, shirt = look.hair, look.shirt
@@ -196,7 +250,7 @@ def person(agent_id, active='idle', direction='down', frame=0, mood='normal'):
     if direction == 'up':
         poly(s,hair,[(7,11+y),(26,10+y),(26,20+y),(22,24+y),(11,23+y),(7,19+y)])
         rect(s,shade(hair,16),(11,12+y,3,7))
-    else:
+    elif agent_id not in (0, 1):
         side = -2 if direction == 'left' else 2 if direction == 'right' else 0
         eyes = (12+side,21+side)
         blink = active == 'idle' and frame == 3
@@ -215,7 +269,11 @@ def person(agent_id, active='idle', direction='down', frame=0, mood='normal'):
         else:
             rect(s,(164,104,90),(17+side,21+y,2,1))
     # Individual accessories.
-    if agent_id%10 in (1,4,7,9):
+    if agent_id in (0, 1):
+        winter_details(s, agent_id, direction, y, mood,
+                       active == 'idle' and frame == 3 if blink is None else blink,
+                       frame % 2 if active == 'move' else 0)
+    elif agent_id%10 in (1,4,7,9):
         rect(s,look.accent,(24,11+y,4,3)); rect(s,(255,239,198),(25,11+y,1,1))
     if agent_id%10 == 3:
         rect(s,look.accent,(9,27+y,3,5))
