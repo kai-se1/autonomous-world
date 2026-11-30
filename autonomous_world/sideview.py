@@ -206,7 +206,9 @@ class SideApp:
             self.scaled_canvas=pygame.transform.scale(self.canvas,scaled_size)
         else:
             pygame.transform.scale(self.canvas,scaled_size,self.scaled_canvas)
-        self.screen.fill((37,42,43));self.screen.blit(self.scaled_canvas,self.offset)
+        if scaled_size[0] < size[0] or scaled_size[1] < size[1]:
+            self.screen.fill((37,42,43))
+        self.screen.blit(self.scaled_canvas,self.offset)
     def furniture_menu(self):
         rect(self.canvas,CREAM,(431,44,205,132))
         pygame.draw.rect(self.canvas,WOOD,(431,44,205,132),1)

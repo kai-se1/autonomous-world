@@ -110,6 +110,8 @@ class Scene:
     def __init__(self):
         self.x=79.;self.y=14.;self.zoom=1.25;self.room=False;self.outdoor=None
         self.hits={};self.house_hit=None;self.hover=None
+        self.background = pygame.Surface((640, 400))
+        self.background_key = None
     def project(self,x,y):
         z=self.zoom;return (320+(x-self.x)*16*z,275+(y-self.y)*16*z)
     def iso(self,cell,world):
@@ -126,15 +128,11 @@ class Scene:
     def draw(self,app):
         self.hits={};self.house_hit=None
         self.interior(app) if self.room else self.outside(app)
-    def outside(self,app):
-        s,w=app.canvas,app.world;time=app.anim;z=self.zoom
-        daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
-        def color(day,night):
-            t=round(daylight*12)/12;return tuple(round(a*t+b*(1-t)) for a,b in zip(day,night))
+    def draw_background(self, s, color, stars):
         sky=color((169,201,217),(39,55,83));s.fill(sky)
         for y,c in ((80,color((160,207,214),(43,61,86))),(145,color((186,215,207),(54,72,91))),(200,color((201,218,194),(62,83,94)))):
             rect(s,c,(0,y,640,400-y))
-        if daylight<.3:
+        if stars:
             for i in range(34):
                 x=(i*131+17)%640;y=(i*i*13)%155+40;rect(s,(190,202,190),(x,y,1,1))
         for layer,(parallax,base,amp,c) in enumerate(((.10,177,65,color((132,170,172),(54,70,91))),(.20,208,55,color((108,151,151),(48,73,84))),(.32,239,31,color((89,134,116),(41,75,71))))):
@@ -146,17 +144,35 @@ class Scene:
         # Background tributary is muted and does not pretend to be walkable water.
         bx=440-self.x*1.5
         poly(s,color((153,191,184),(69,108,115)),[(bx+145,179),(bx+133,194),(bx+149,208),(bx+120,226),(bx+146,245),(bx+160,246),(bx+136,226),(bx+159,208),(bx+143,194),(bx+150,179)])
+    def outside(self,app):
+        s,w=app.canvas,app.world;time=app.anim;z=self.zoom
+        daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
+        light_level = round(daylight * 12)
+        t = light_level / 12
+        def color(day,night):
+            return tuple(round(a*t+b*(1-t)) for a,b in zip(day,night))
+        stars = daylight < .3
+        background_key = (self.x, light_level, stars)
+        if self.background_key != background_key:
+            self.draw_background(self.background, color, stars)
+            self.background_key = background_key
+        s.blit(self.background, (0, 0))
         for i in range(5):
             x=((i*163-self.x*1.7+time*.7)%850)-120;y=45+(i%3)*26
             s.blit(cloud(i%4),(round(x),y))
         # Forest silhouette in the middle distance.
+        forest = color((84,131,102),(41,79,74))
         for i in range(19):
             x=(i*47-self.x*4)%930-120;y=228+int(13*math.sin(i*2))
-            poly(s,color((84,131,102),(41,79,74)),[(x,y-48),(x-18,y+4),(x+18,y+4)])
+            poly(s,forest,[(x,y-48),(x-18,y+4),(x+18,y+4)])
         left=max(0,int(self.x-340/(16*z))-2);right=min(w.width,int(self.x+340/(16*z))+3)
-        key=(w.seed,z,round(self.x*16*z),round(self.y*16*z),round(daylight*12))
+        key=(w.seed,z,round(self.x*16*z),round(self.y*16*z),light_level)
         if getattr(self,'terrain_key',None)!=key:
-            target=s;s=pygame.Surface((640,400),pygame.SRCALPHA)
+            target = s
+            s = pygame.Surface((640, 400))
+            # Terrain pixels are opaque. Encode the untouched pixels as transparent runs.
+            transparent = (255, 0, 255)
+            s.fill(transparent)
             for x in range(left,right):
                 ground=w.ground(x);px,py=self.project(x,ground);tw=math.ceil(16*z)+1
                 nextground=w.ground(min(w.width-1,x+1));slope=nextground-ground if abs(nextground-ground)<=1 else 0
@@ -173,6 +189,7 @@ class Scene:
                     line(s,color((83,86,77),(48,61,64)),(px,yy+15*z),(px+tw,yy+15*z))
                 poly(s,color((70,111,58),(43,78,58)),[(px,py),(px+tw,endy),(px+tw,endy+4*z),(px,py+4*z)])
                 line(s,color((132,168,77),(73,117,72)),(px,py),(px+tw,endy),max(1,round(2*z)))
+            s.set_colorkey(transparent, pygame.RLEACCEL)
             self.terrain_image=s;self.terrain_key=key;s=target
         s.blit(self.terrain_image,(0,0))
         # Snow follows the walkable surface without changing terrain or paths.
@@ -184,11 +201,12 @@ class Scene:
             sx=(i*83+int(time*5))%640
             sy=(i*67+int(time*(8+i%4)))%340+40
             rect(s,(235,242,239),(sx,sy,2,2))
+        grass = color((106,149,70),(60,103,64))
         for x in range(left,right):
             px,py=self.project(x,w.ground(x))
             if x%3==0:
                 sway=round(math.sin(time*1.8+x)*z)
-                for k in range(3):line(s,color((106,149,70),(60,103,64)),(px+(3+k*4)*z,py),(px+(2+k*4)*z+sway,py-3*z))
+                for k in range(3):line(s,grass,(px+(3+k*4)*z,py),(px+(2+k*4)*z+sway,py-3*z))
         # A narrow waterfall drops into the real ravine; bridge deck is separate.
         for x in range(max(93,left),min(106,right)):
             px,py=self.project(x,25)
