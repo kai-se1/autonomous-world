@@ -112,6 +112,8 @@ class Scene:
     def __init__(self):
         self.x=79.;self.y=14.;self.zoom=1.25;self.room=False;self.outdoor=None
         self.hits={};self.house_hit=None;self.hover=None
+        self.background = pygame.Surface((640, 400))
+        self.background_key = None
     def project(self,x,y):
         z=self.zoom;return (320+(x-self.x)*16*z,275+(y-self.y)*16*z)
     def iso(self,cell,world):
@@ -128,16 +130,10 @@ class Scene:
     def draw(self,app):
         self.hits={};self.house_hit=None
         self.interior(app) if self.room else self.outside(app)
-    def outside(self,app):
-        s,w=app.canvas,app.world;time=app.anim;z=self.zoom
-        daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
-        light=round(daylight*12)
+    def draw_background(self,s,light,daylight):
+        s.blit(sky_image(round(daylight*24)),(0,0))
         def color(day,night):
             return mix(night,day,light/12)
-        s.blit(sky_image(round(daylight*24)),(0,0))
-        for i in range(5):
-            x=((i*163-self.x*1.7+time*.7)%850)-120;y=45+(i%3)*26
-            s.blit(cloud_alpha(cloud(i%4),light),(round(x),y))
         layers=((.08,175,58,(144,174,185),(60,75,108)),
                 (.18,212,43,(101,147,150),(43,65,91)),
                 (.32,253,27,(71,119,109),(31,59,68)))
@@ -164,6 +160,17 @@ class Scene:
                                  (x-height*.11,y-height*.46),(x-height*.28,y),
                                  (x+height*.28,y),(x+height*.1,y-height*.46),
                                  (x+height*.17,y-height*.46)])
+    def outside(self,app):
+        s,w=app.canvas,app.world;time=app.anim;z=self.zoom
+        daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
+        light=round(daylight*12)
+        def color(day,night):
+            return mix(night,day,light/12)
+        background_key=(self.x,light)
+        if self.background_key!=background_key:
+            self.draw_background(self.background,light,daylight)
+            self.background_key=background_key
+        s.blit(self.background,(0,0))
         left=max(0,int(self.x-340/(16*z))-2);right=min(w.width,int(self.x+340/(16*z))+3)
         key=(left,tuple(w.heights[left:right+1]),z,round(self.x*16*z),round(self.y*16*z),light)
         if getattr(self,'terrain_key',None)!=key:
