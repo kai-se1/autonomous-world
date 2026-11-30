@@ -44,11 +44,11 @@ def tinted_sprite(image, color):
 @lru_cache(maxsize=64)
 def light_pool(width, height, strength):
     surface = pygame.Surface((width, height))
-    for step in range(20, 0, -1):
-        fraction = step / 20
+    for step in range(48, 0, -1):
+        fraction = step / 48
         area = pygame.Rect(0, 0, max(1, round(width * fraction)), max(1, round(height * fraction)))
         area.center = surface.get_rect().center
-        falloff = (1 - fraction) ** 2 * strength
+        falloff = (1 - fraction * fraction) ** 3 * strength
         pygame.draw.ellipse(surface, tuple(round(channel * falloff) for channel in (88, 49, 16)), area)
     return surface
 
@@ -80,8 +80,16 @@ def winter_particles(surface, time, daylight):
         near = i % 4 == 0
         x = round(i * 83 + time * (13 if near else 6) + 5 * math.sin(time * .7 + i)) % 640
         y = round(i * 67 + time * ((25 if near else 10) + i % 7)) % 400
-        size = 2 if near else 1
-        surface.fill(near_color if near else far_color, (x, y, size, size))
+        size = 1 if not near else 2 + (i % 3 == 0)
+        surface.fill(near_color if near else far_color, (x, y, size, min(size, 2)))
+        if size == 3:
+            surface.fill(near_color, (x + 1, y + 2, 1, 1))
+    if daylight < .2:
+        for i in range(8):
+            pulse = math.sin(time * 2.1 + i * 2.7) ** 4
+            x = round(30 + i * 81 + math.sin(time * .41 + i) * 11)
+            y = round(237 + i % 4 * 14 + math.sin(time * .67 + i) * 7)
+            surface.fill(mix((64, 94, 81), (209, 192, 103), pulse), (x, y, 2, 1))
 
 
 @lru_cache(maxsize=96)

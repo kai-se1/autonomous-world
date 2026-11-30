@@ -51,3 +51,4 @@ screenshots/sideview/*
 .envrc
 *.p12
 *.pfx
+!verification/graphics-round2/
