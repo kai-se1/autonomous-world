@@ -6,6 +6,8 @@ from .sideworld import DECORATIONS
 from .pixelart import person
 from .hearth_view import pet_art,sleeper
 from .cabin_view import resident as meal_sprite
+from .side_lighting import (chimney_smoke, cloud_alpha, mix, shadow, sky_image,
+                            tinted_sprite, warm_light, winter_particles)
 
 SKY=(133,191,206);INK=(52,48,49);CREAM=(248,237,205);WOOD=(114,78,54)
 def rect(s,c,b):pygame.draw.rect(s,c,tuple(round(v) for v in b))
@@ -32,6 +34,12 @@ def tree(kind=0):
         for box in ((15,22,17,12),(29,16,15,12),(35,35,16,10),(11,42,13,8)):
             pygame.draw.ellipse(s,(113,153,79),box)
         for x,y in ((18,23),(27,20),(39,37),(10,42),(34,17)):rect(s,(163,180,102),(x,y,3,2))
+    for i in range(180):
+        x, y = (i * 37 + i // 9) % 64, (i * 23 + i // 7) % 92
+        r, g, b, alpha = s.get_at((x, y))
+        if alpha:
+            shift = (-18, -9, 9, 18)[i % 4]
+            s.set_at((x, y), (r + shift, g + shift, b + shift))
     return s
 
 @lru_cache(maxsize=4)
@@ -78,12 +86,6 @@ def house_art(expanded,night,frame=0):
         rect(s,(129,157,76),(x,76,7,3))
     return s
 
-@lru_cache(maxsize=32)
-def hearth_glow(z):
-    surface=pygame.Surface((round(76*z),round(48*z)),pygame.SRCALPHA)
-    pygame.draw.ellipse(surface,(245,162,71,45),surface.get_rect())
-    return surface
-
 @lru_cache(maxsize=3)
 def decoration_art(kind):
     surface=pygame.Surface((30,40),pygame.SRCALPHA)
@@ -129,66 +131,80 @@ class Scene:
     def outside(self,app):
         s,w=app.canvas,app.world;time=app.anim;z=self.zoom
         daylight=(1+math.cos((w.hour()-13)*math.pi/12))/2
+        light=round(daylight*12)
         def color(day,night):
-            t=round(daylight*12)/12;return tuple(round(a*t+b*(1-t)) for a,b in zip(day,night))
-        sky=color((169,201,217),(39,55,83));s.fill(sky)
-        for y,c in ((80,color((160,207,214),(43,61,86))),(145,color((186,215,207),(54,72,91))),(200,color((201,218,194),(62,83,94)))):
-            rect(s,c,(0,y,640,400-y))
-        if daylight<.3:
-            for i in range(34):
-                x=(i*131+17)%640;y=(i*i*13)%155+40;rect(s,(190,202,190),(x,y,1,1))
-        for layer,(parallax,base,amp,c) in enumerate(((.10,177,65,color((132,170,172),(54,70,91))),(.20,208,55,color((108,151,151),(48,73,84))),(.32,239,31,color((89,134,116),(41,75,71))))):
-            points=[(0,400)]
-            for x in range(-20,661,12):
-                wx=x+self.x*16*parallax
-                points.append((x,base+math.sin(wx*.012+layer)*amp+math.sin(wx*.033)*amp*.32))
-            points.extend([(660,400)]);poly(s,c,points)
-        # Background tributary is muted and does not pretend to be walkable water.
-        bx=440-self.x*1.5
-        poly(s,color((153,191,184),(69,108,115)),[(bx+145,179),(bx+133,194),(bx+149,208),(bx+120,226),(bx+146,245),(bx+160,246),(bx+136,226),(bx+159,208),(bx+143,194),(bx+150,179)])
+            return mix(night,day,light/12)
+        s.blit(sky_image(round(daylight*24)),(0,0))
         for i in range(5):
             x=((i*163-self.x*1.7+time*.7)%850)-120;y=45+(i%3)*26
-            s.blit(cloud(i%4),(round(x),y))
-        # Forest silhouette in the middle distance.
-        for i in range(19):
-            x=(i*47-self.x*4)%930-120;y=228+int(13*math.sin(i*2))
-            poly(s,color((84,131,102),(41,79,74)),[(x,y-48),(x-18,y+4),(x+18,y+4)])
+            s.blit(cloud_alpha(cloud(i%4),light),(round(x),y))
+        layers=((.08,175,58,(144,174,185),(60,75,108)),
+                (.18,212,43,(101,147,150),(43,65,91)),
+                (.32,253,27,(71,119,109),(31,59,68)))
+        for layer,(parallax,base,amp,day,night) in enumerate(layers):
+            offset=self.x*16*parallax
+            def ridge(x):
+                wx=x+offset
+                return base+math.sin(wx*.012+layer)*amp+math.sin(wx*.033)*amp*.32
+            points=[(0,400)]
+            for x in range(-20,661,12):
+                points.append((x,ridge(x)))
+            points.append((660,400))
+            c=color(day,night)
+            poly(s,c,points)
+            pygame.draw.lines(s,mix(c,(197,211,211),.20),False,
+                              [(x,round(y)) for x,y in points[1:-1]])
+            if layer:
+                spacing=22+layer*8
+                trees=mix(c,(23,44,54),.28)
+                for i in range(int(offset)//spacing-1,(int(offset)+660)//spacing+1):
+                    x=i*spacing+(i*13)%17-offset;y=ridge(x)+7
+                    height=12+(i*17)%23+layer*6
+                    poly(s,trees,[(x,y-height),(x-height*.18,y-height*.46),
+                                 (x-height*.11,y-height*.46),(x-height*.28,y),
+                                 (x+height*.28,y),(x+height*.1,y-height*.46),
+                                 (x+height*.17,y-height*.46)])
         left=max(0,int(self.x-340/(16*z))-2);right=min(w.width,int(self.x+340/(16*z))+3)
-        key=(w.seed,z,round(self.x*16*z),round(self.y*16*z),round(daylight*12))
+        key=(left,tuple(w.heights[left:right+1]),z,round(self.x*16*z),round(self.y*16*z),light)
         if getattr(self,'terrain_key',None)!=key:
             target=s;s=pygame.Surface((640,400),pygame.SRCALPHA)
+            soil=color((129,95,71),(71,55,62))
+            stone=color((106,112,104),(48,59,74))
+            snow=mix((125,156,186),(226,236,229),min(1,light/10))
+            snow_edge=color((169,199,194),(69,98,133))
+            grass=color((89,125,68),(47,79,74))
             for x in range(left,right):
                 ground=w.ground(x);px,py=self.project(x,ground);tw=math.ceil(16*z)+1
                 nextground=w.ground(min(w.width-1,x+1));slope=nextground-ground if abs(nextground-ground)<=1 else 0
                 endy=py+slope*16*z
-                poly(s,color((119,95,68),(72,70,62)),[(px,py),(px+tw,endy),(px+tw,400),(px,400)])
+                poly(s,soil,[(px,py),(px+tw,endy),(px+tw,400),(px,400)])
+                rock_depth=3+round(math.sin(x*.35))
                 for gy in range(ground+1,35):
                     _,yy=self.project(x,gy)
-                    if yy>400:break
-                    c=color((136,113,83),(82,80,70)) if gy<ground+3 else color((115,119,105),(68,78,76))
+                    if yy>=400:break
+                    if yy+16*z<0:continue
+                    base=soil if gy<ground+rock_depth else stone
+                    variation=(x*31+gy*17+x*gy*13)%15-7
+                    c=tuple(v+variation for v in base)
                     rect(s,c,(px,yy,tw,16*z+1))
-                    for k in range(3):
+                    for k in range(5):
                         hx=(x*31+gy*17+k*7)%14;hy=(x*11+gy*23+k*5)%14
-                        rect(s,color((155,142,111),(88,93,83)),(px+hx*z,yy+hy*z,3*z,z))
-                    line(s,color((83,86,77),(48,61,64)),(px,yy+15*z),(px+tw,yy+15*z))
-                poly(s,color((70,111,58),(43,78,58)),[(px,py),(px+tw,endy),(px+tw,endy+4*z),(px,py+4*z)])
-                line(s,color((132,168,77),(73,117,72)),(px,py),(px+tw,endy),max(1,round(2*z)))
+                        shade=(-12,9,19,-7,13)[k]
+                        rect(s,tuple(v+shade for v in c),(px+hx*z,yy+hy*z,(2+k%3)*z,z))
+                poly(s,grass,[(px,py),(px+tw,endy),(px+tw,endy+5*z),(px,py+5*z)])
+                for k in (3,8,13):
+                    d=(x*13+k*7)%4
+                    rect(s,grass,(px+k*z,py+(slope*k+3)*z,2*z,(2+d)*z))
+                    rect(s,snow_edge,(px+k*z,py+(slope*k+1)*z,(2+d)*z,2*z))
+                line(s,snow,(px,py),(px+tw,endy),max(2,round(2*z)))
             self.terrain_image=s;self.terrain_key=key;s=target
         s.blit(self.terrain_image,(0,0))
-        # Snow follows the walkable surface without changing terrain or paths.
-        for snow_x in range(left,right):
-            px,py=self.project(snow_x,w.ground(snow_x))
-            next_y=self.project(snow_x+1,w.ground(min(w.width-1,snow_x+1)))[1]
-            line(s,(226,236,229),(px,py),(px+16*z,next_y),max(2,round(3*z)))
-        for i in range(35):
-            sx=(i*83+int(time*5))%640
-            sy=(i*67+int(time*(8+i%4)))%340+40
-            rect(s,(235,242,239),(sx,sy,2,2))
+        blade=color((106,149,70),(60,103,64))
         for x in range(left,right):
             px,py=self.project(x,w.ground(x))
             if x%3==0:
                 sway=round(math.sin(time*1.8+x)*z)
-                for k in range(3):line(s,color((106,149,70),(60,103,64)),(px+(3+k*4)*z,py),(px+(2+k*4)*z+sway,py-3*z))
+                for k in range(3):line(s,blade,(px+(3+k*4)*z,py),(px+(2+k*4)*z+sway,py-3*z))
         # A narrow waterfall drops into the real ravine; bridge deck is separate.
         for x in range(max(93,left),min(106,right)):
             px,py=self.project(x,25)
@@ -205,9 +221,11 @@ class Scene:
             if x%3==2:
                 rect(s,(89,65,49),(px,py-14*z,2*z,16*z))
             line(s,(161,124,77),(px,py-11*z),(px+16*z,py-11*z),max(1,round(z)))
+        ambient=color((255,255,255),(140,162,201))
         for x in range(left,right):
             if x%7==1 and not (65<=x<=81 or 90<=x<=108):
-                px,py=self.project(x,w.surface(x));spr=scale(tree(x%2),z*.72)
+                px,py=self.project(x,w.surface(x));spr=scale(tinted_sprite(tree(x%2),ambient),z*.72)
+                shadow(s,px+5*z,py+2*z,44*z,9*z)
                 s.blit(spr,(round(px-spr.get_width()/2),round(py-spr.get_height()+4*z)))
         # Resource artwork follows actual amounts.
         for r in w.resources:
@@ -226,12 +244,19 @@ class Scene:
                     rect(s,(112,76,47),(px-6*z+k*4*z,py-4*z,4*z,4*z))
                     rect(s,(201,165,103),(px-6*z+k*4*z,py-4*z,3*z,z))
         hx,hy=self.project(w.house['x'],w.surface(w.house['x']))
-        image=scale(house_art(w.house['expanded'],w.night()),z)
+        image=scale(tinted_sprite(house_art(w.house['expanded'],w.night()),ambient),z)
         self.house_hit=pygame.Rect(round(hx+(16-62)*z),round(hy-image.get_height()+5*z),*image.get_size())
+        shadow(s,self.house_hit.centerx,hy+3*z,image.get_width(),16*z)
         s.blit(image,self.house_hit)
+        if w.fire['lit']:
+            chimney_x=(117 if w.house['expanded'] else 89)*z+self.house_hit.left
+            chimney_smoke(s,chimney_x,self.house_hit.top,z,time)
+        if w.night():
+            for x in (33,92):
+                warm_light(s,self.house_hit.left+x*z,self.house_hit.top+66*z,49*z,43*z)
         # A snow cap on the roof follows the camera and house expansion.
         roof_y=self.house_hit.top+round(12*z)
-        line(s,(224,235,230),(self.house_hit.left+round(28*z),roof_y),(self.house_hit.right-round(27*z),roof_y),max(2,round(3*z)))
+        line(s,color((224,235,230),(137,165,196)),(self.house_hit.left+round(28*z),roof_y),(self.house_hit.right-round(27*z),roof_y),max(2,round(3*z)))
         # Extension changes the real house dimensions only once work completes.
         p=w.project
         if not p['complete']:
@@ -255,6 +280,7 @@ class Scene:
             px,py=self.project(pet['place']['x'],w.surface(pet['place']['x']))
             src=scale(pet_art(pet['kind'],pet['pose'],int(time*4)%2,pet['id']),z*.5)
             s.blit(src,(round(px-src.get_width()/2),round(py-src.get_height())))
+        winter_particles(s,time,daylight)
         if self.house_hit.collidepoint(app.mouse):
             pygame.draw.rect(s,(248,216,137),self.house_hit,1);app.text('クリックで室内を観察',self.house_hit.x,self.house_hit.y-13,10)
         for key,hit in self.hits.items():
@@ -265,11 +291,15 @@ class Scene:
         source=sleeper(a.id,frame%2) if kind=='sleep' else meal_sprite(a.id,'room_meal','down',frame) if kind=='eat' else person(a.id,kind,direction,frame,expression)
         spr=scale(source,z*.5);hit=pygame.Rect(round(foot[0]-spr.get_width()/2),round(foot[1]-spr.get_height()),*spr.get_size())
         if not hit.colliderect(app.canvas.get_rect()):return
+        shadow(app.canvas,*foot,23*z,8*z)
         if a.id==app.selected:pygame.draw.ellipse(app.canvas,(248,215,119),(round(foot[0]-9*z),round(foot[1]-3*z),round(18*z),round(5*z)),1)
         app.canvas.blit(spr,hit);self.hits[a.id]=hit
         if a.id==app.selected:app.text(('ハル','アオ')[a.id],hit.x,hit.y-13,10)
     def interior(self,app):
-        s,w=app.canvas,app.world;z=self.zoom;s.fill((67,77,69))
+        s,w=app.canvas,app.world;z=self.zoom
+        s.fill((40,50,57) if w.night() else (64,80,77))
+        warm_light(s,320,222,580,320,.35)
+        shadow(s,320,106+(w.house['width']+5)*9*z,285*z,44*z)
         # Roofless slanting room: per-tile boards and only low foreground walls.
         for y in range(7):
             for x in range(w.house['width']):
@@ -296,20 +326,12 @@ class Scene:
         for cell in ((2,0),(5,0)):
             px,py=self.iso(cell,w);poly(s,(89,68,53),[(px+2*z,py-18*z),(px+14*z,py-12*z),(px+14*z,py+2*z),(px+2*z,py-4*z)])
             poly(s,(65,89,121) if w.night() else (151,197,192),[(px+4*z,py-15*z),(px+12*z,py-11*z),(px+12*z,py-2*z),(px+4*z,py-6*z)])
-        # Snow seen through the windows and warm light around the hearth.
-        for cell in ((2,0),(5,0)):
-            px,py=self.iso(cell,w)
-            for dx,dy in ((5,-13),(9,-10),(7,-7)):
-                rect(s,(230,239,232),(px+dx*z,py+dy*z,z,z))
-        if w.fire['lit']:
-            px,py=self.iso((0,1),w)
-            glow=hearth_glow(z)
-            s.blit(glow,(round(px-38*z),round(py-26*z)))
         for kind in w.decorations:
             item=DECORATIONS.get(kind)
             if item is None:continue
             px,py=self.iso(item['cell'],w)
             sprite=scale(decoration_art(kind),z*.7)
+            shadow(s,px,py,24*z,10*z)
             s.blit(sprite,(round(px-sprite.get_width()/2),round(py-sprite.get_height())))
         # Rug spans the communal hearth and dining area.
         px,py=self.iso((2,2),w)
@@ -317,6 +339,7 @@ class Scene:
         poly(s,(196,145,103),[(px,py+5*z),(px+60*z,py+35*z),(px+16*z,py+56*z),(px-44*z,py+27*z)])
         def block(cell,color,height=12):
             px,py=self.iso(cell,w);py+=9*z
+            shadow(s,px+4*z,py+2*z,37*z,15*z)
             poly(s,tuple(max(0,c-30) for c in color),[(px-14*z,py),(px,py+7*z),(px,py+(7-height)*z),(px-14*z,py-height*z)])
             poly(s,tuple(max(0,c-15) for c in color),[(px,py+7*z),(px+14*z,py),(px+14*z,py-height*z),(px,py+(7-height)*z)])
             poly(s,color,[(px,py-(height+7)*z),(px+14*z,py-height*z),(px,py+(7-height)*z),(px-14*z,py-height*z)])
@@ -377,6 +400,24 @@ class Scene:
             if p['place']['zone']!='cabin':continue
             px,py=self.iso(p['place']['cell'],w);spr=scale(pet_art(p['kind'],p['pose'],int(app.anim*3)%2,p['id']),z*.5)
             s.blit(spr,(round(px-spr.get_width()/2),round(py+12*z-spr.get_height())))
+        if w.night():
+            s.fill((171,172,200),special_flags=pygame.BLEND_RGB_MULT)
+        if w.fire['lit']:
+            px,py=self.iso((0,1),w)
+            # Shift the broad pool toward the floor, with a smaller glow at the flame.
+            warm_light(s,px+14*z,py+19*z,151*z,107*z,1.15)
+            warm_light(s,px,py+2*z,66*z,57*z,1.45)
+        if 'lamp' in w.decorations:
+            px,py=self.iso(DECORATIONS['lamp']['cell'],w)
+            warm_light(s,px-7*z,py+2*z,104*z,83*z,.9)
+            warm_light(s,px,py-20*z,52*z,57*z,1.4)
+        # Cold reflections stay visible through the warm room lighting.
+        snow=(153,172,207) if w.night() else (230,239,232)
+        for cell in ((2,0),(5,0)):
+            if cell==DECORATIONS['bookshelf']['cell'] and 'bookshelf' in w.decorations:continue
+            px,py=self.iso(cell,w)
+            for dx,dy in ((5,-13),(9,-10),(7,-7)):
+                rect(s,snow,(px+dx*z,py+dy*z,z,z))
         app.text(w.house['name']+' ／ 屋根なし室内',14,46,14,CREAM)
         names='・'.join(('ハル','アオ')[a.id] for a in actors) or 'いまは留守です'
         app.text('室内：'+names,14,65,10,CREAM)
