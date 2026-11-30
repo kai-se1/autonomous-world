@@ -280,7 +280,13 @@ class Scene:
     def actor(self,app,a,foot,kind,direction,z):
         frame=int(app.anim*(5 if kind in ('move','gather','build','cook','eat') else 1))%4
         expression='hungry' if a.needs['hunger']>65 else 'sleepy' if a.needs['fatigue']>65 else 'happy'
-        source=sleeper(a.id,frame%2) if kind=='sleep' else meal_sprite(a.id,'room_meal','down',frame) if kind=='eat' else person(a.id,kind,direction,frame,expression)
+        blink = (app.anim + a.id*1.7) % 4.3 >= 4.15
+        if kind == 'sleep':
+            source = sleeper(a.id, frame%2)
+        elif kind == 'eat':
+            source = meal_sprite(a.id, 'room_meal', 'down', frame)
+        else:
+            source = person(a.id, kind, direction, frame, expression, blink)
         spr=scale(source,z*.5);hit=pygame.Rect(round(foot[0]-spr.get_width()/2),round(foot[1]-spr.get_height()),*spr.get_size())
         if not hit.colliderect(app.canvas.get_rect()):return
         if a.id==app.selected:pygame.draw.ellipse(app.canvas,(248,215,119),(round(foot[0]-9*z),round(foot[1]-3*z),round(18*z),round(5*z)),1)

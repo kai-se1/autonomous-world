@@ -21,6 +21,7 @@ credentials*.json
 *.log
 verification/*
 !verification/fps-distribution.json
+!verification/characters/
 !verification/cabin/
 verification/cabin/*
 
