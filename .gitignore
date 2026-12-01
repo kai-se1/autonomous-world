@@ -22,6 +22,7 @@ credentials*.json
 verification/*
 !verification/fps-distribution.json
 !verification/furniture/
+!verification/interior-grounding/
 !verification/characters/
 !verification/cabin/
 verification/cabin/*

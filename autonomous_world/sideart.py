@@ -83,14 +83,14 @@ def decoration_art(kind):
         poly(surface,(79,128,85),[(15,28),(4,18),(9,10),(14,18),(18,6),(25,13),(19,25)])
         line(surface,(137,170,102),(15,28),(17,12),2)
     elif kind=='painting':
-        poly(surface,(76,49,37),[(3,8),(27,20),(27,38),(3,26)])
-        poly(surface,(208,166,102),[(4,9),(26,20),(26,36),(4,25)])
-        poly(surface,(153,189,188),[(7,13),(23,21),(23,32),(7,24)])
-        rect(surface,(246,216,137),(17,20,3,3))
-        poly(surface,(78,108,88),[(7,24),(12,17),(17,25),(20,24),(23,32)])
+        rect(surface,(76,49,37),(3,17,24,18))
+        rect(surface,(208,166,102),(4,18,22,16))
+        rect(surface,(153,189,188),(7,21,16,10))
+        rect(surface,(246,216,137),(17,22,3,3))
+        poly(surface,(78,108,88),[(7,31),(12,23),(17,29),(20,26),(23,31)])
     elif kind=='clock':
         poly(surface,(86,54,42),[(5,36),(5,20),(10,14),(20,14),(25,20),(25,36)])
-        pygame.draw.circle(surface,(237,207,147),(15,24),7)
+        pygame.draw.ellipse(surface,(237,207,147),(8,18,14,13))
         line(surface,INK,(15,20),(15,24))
         line(surface,INK,(15,24),(19,25))
         rect(surface,(161,104,65),(3,35,24,3))
@@ -118,12 +118,84 @@ def decoration_art(kind):
             line(surface,(220,175,125),(x,y),(x,y+2))
     return surface
 
+@lru_cache(maxsize=4)
+def wall_decoration(kind, slope):
+    front = decoration_art(kind)
+    sprite = pygame.Surface((33, 56), pygame.SRCALPHA)
+    if kind == 'painting':
+        for x in range(front.get_width()):
+            y = round(8 + slope * (x - 15) / 2)
+            column = front.subsurface((x, 0, 1, 40))
+            sprite.blit(column, (x + 3, y + 3))
+        # The shadow uses the same silhouette as the frame, offset down the boards.
+        sprite.fill((52, 36, 29, 140), special_flags=pygame.BLEND_RGBA_MIN)
+    for x in range(front.get_width()):
+        y = round(8 + slope * (x - 15) / 2)
+        column = front.subsurface((x, 0, 1, 40))
+        edge = column.copy()
+        edge.fill((139, 109, 91), special_flags=pygame.BLEND_RGB_MULT)
+        sprite.blit(edge, (x + 2, y))
+        sprite.blit(column, (x, y))
+    return sprite
+
+
+def draw_room_chair(s, x, y, z):
+    def points(coords):
+        return [(x + dx*z, y + dy*z) for dx, dy in coords]
+
+    feet = [(-9, 0), (0, -4.5), (9, 0), (0, 4.5)]
+    for fx, fy in points(feet):
+        shadow(s, fx, fy, 7*z, 4*z)
+        line(s, (88, 59, 43), (fx, fy), (fx, fy - 9*z), max(1, round(2*z)))
+    poly(s, (89, 68, 47), points([(-10,-9),(0,-14),(10,-9),(10,-6),(0,-1),(-10,-6)]))
+    poly(s, (138, 150, 98), points([(-10,-9),(0,-14),(10,-9),(0,-4)]))
+    line(s, (199, 184, 117), *points([(-9,-9),(0,-5)]))
+    for dx, dy in feet[:2]:
+        line(s, (103, 69, 46), *points([(dx,dy-8),(dx,dy-19)]), max(1, round(2*z)))
+    poly(s, (157, 113, 66), points([(-10,-19),(1,-24),(1,-20),(-10,-15)]))
+    line(s, (199, 150, 87), *points([(-10,-19),(1,-24)]))
+
+
+def draw_room_hearth(s, x, y, z, lit, frame):
+    # Local u runs along the left wall. Depth projects toward the room.
+    def points(coords):
+        return [(x + (u + d)*z, y + ((d - u)/2 - h)*z) for u, d, h in coords]
+
+    def face(color, coords):
+        poly(s, color, points(coords))
+
+    shadow(s,x+12*z,y+8*z,45*z,18*z)
+    face((99, 85, 72), [(-15,0,0),(-15,21,0),(-15,21,3),(-15,0,3)])
+    face((131, 113, 93), [(-15,21,0),(15,21,0),(15,21,3),(-15,21,3)])
+    face((179, 156, 124), [(-15,0,3),(-15,21,3),(15,21,3),(15,0,3)])
+    face((109, 99, 86), [(-13,0,3),(-13,12,3),(-13,12,25),(-13,0,25)])
+    for h in (9,16,23):
+        line(s, (82,73,65), *points([(-13,0,h),(-13,12,h)]))
+    face((156, 141, 116), [(-13,12,3),(13,12,3),(13,12,25),(-13,12,25)])
+    face((47, 39, 38), [(-9,12,3),(9,12,3),(9,12,15),(6,12,19),(-6,12,19),(-9,12,15)])
+    face((82, 57, 46), [(-9,12,3),(-5,10,5),(6,10,5),(9,12,3)])
+    for h in (8,14,21):
+        spans = ((-13,-9),(9,13)) if h < 21 else ((-13,13),)
+        for left, right in spans:
+            line(s, (112,100,86), *points([(left,12,h),(right,12,h)]))
+    line(s, (209,183,141), *points([(-12,20,3),(12,20,3)]))
+    if lit:
+        line(s, (130, 75, 49), *points([(-6,12,5),(6,12,5)]), max(1,round(2*z)))
+        face((207, 117, 56), [(-6,12,5),(-5,12,10),(-2,12,8),
+                             (0,12,14+frame%2),(3,12,8),(5,12,10),(6,12,5)])
+        face((241, 173, 85), [(-3,12,5),(0,12,10),(3,12,5)])
+    face((193, 174, 139), [(-14,-1,26),(-14,13,26),(14,13,26),(14,-1,26)])
+    line(s, (119,106,87), *points([(-14,13,24),(14,13,24)]), max(1,round(2*z)))
+
+
 class Scene:
     def __init__(self):
         self.x=79.;self.y=14.;self.zoom=1.25;self.room=False;self.outdoor=None
         self.hits={};self.house_hit=None;self.hover=None
         self.background = pygame.Surface((640, 400))
         self.background_key = None
+        self.room_background = pygame.Surface((640, 400))
+        self.room_background_key = None
     def project(self,x,y):
         z=self.zoom;return (320+(x-self.x)*16*z,275+(y-self.y)*16*z)
     def iso(self,cell,world):
@@ -329,8 +401,13 @@ class Scene:
         if a.id==app.selected:pygame.draw.ellipse(app.canvas,(248,215,119),(round(foot[0]-9*z),round(foot[1]-3*z),round(18*z),round(5*z)),1)
         app.canvas.blit(spr,hit);self.hits[a.id]=hit
         if a.id==app.selected:app.text(('ハル','アオ')[a.id],hit.x,hit.y-13,10)
-    def interior(self,app):
-        s,w=app.canvas,app.world;z=self.zoom
+    def draw_room_background(self, w):
+        z = self.zoom
+        key = (z, w.house['width'], w.night(), w.fire['lit'], tuple(w.decorations))
+        s = self.room_background
+        if key == self.room_background_key:
+            return s
+
         s.blit(room_backdrop(w.night()), (0, 0))
         shadow(s,320,106+(w.house['width']+5)*9*z,285*z,44*z)
         # Long staggered floorboards follow the isometric x axis.
@@ -385,17 +462,6 @@ class Scene:
         for cell in ((2,0),(5,0)):
             px,py=self.iso(cell,w);poly(s,(89,68,53),[(px+2*z,py-18*z),(px+14*z,py-12*z),(px+14*z,py+2*z),(px+2*z,py-4*z)])
             poly(s,(65,89,121) if w.night() else (151,197,192),[(px+4*z,py-15*z),(px+12*z,py-11*z),(px+12*z,py-2*z),(px+4*z,py-6*z)])
-        for kind in w.decorations:
-            item=DECORATIONS.get(kind)
-            if item is None:continue
-            px,py=self.iso(item['cell'],w)
-            sprite=scale(decoration_art(kind),z*.7)
-            if item.get('wall'):
-                px+=(-9 if item['cell'][0]==0 else 9)*z
-                py-=3*z
-            else:
-                shadow(s,px,py,24*z,10*z)
-            s.blit(sprite,(round(px-sprite.get_width()/2),round(py-sprite.get_height())))
         # Rug spans the communal hearth and dining area.
         px,py=self.iso((2,2),w)
         poly(s,(143,92,76),[(px,py),(px+70*z,py+35*z),(px+16*z,py+62*z),(px-54*z,py+27*z)])
@@ -412,6 +478,44 @@ class Scene:
             cx, cy = px + (-54 + i * 3.7) * z, py + (27 + i * 1.85) * z
             line(s, (218, 169, 114), (cx, cy), (cx - 2*z, cy + z))
 
+        if w.fire['lit']:
+            px,py=self.iso((0,1),w)
+            warm_light(s,px-19*z,py+3*z,28*z,14*z,.52)
+            warm_light(s,px+26*z,py+25*z,72*z,34*z,.72)
+
+        for kind in w.decorations:
+            item=DECORATIONS.get(kind)
+            if item is None:continue
+            px,py=self.iso(item['cell'],w)
+            if kind == 'painting':
+                slope = 1 if item['cell'][1] == 0 else -1
+                sprite = scale(wall_decoration(kind, slope), z*.6)
+                px += slope*9*z
+                py += 6*z
+            elif kind == 'clock':
+                sprite = scale(wall_decoration(kind, 1), z*.64)
+                py += 12*z
+                shadow(s,px,py-5*z,17*z,5*z)
+            else:
+                sprite=scale(decoration_art(kind),z*.7)
+                if item.get('wall'):
+                    px+=(-9 if item['cell'][0]==0 else 9)*z
+                    py-=3*z
+                elif kind == 'bookshelf':
+                    px += 2*z
+                    py += 7*z
+                    shadow(s,px,py-1*z,20*z,5*z)
+                else:
+                    shadow(s,px,py,24*z,10*z)
+            s.blit(sprite,(round(px-sprite.get_width()/2),round(py-sprite.get_height())))
+
+        self.room_background_key = key
+        return s
+
+    def interior(self,app):
+        s,w=app.canvas,app.world;z=self.zoom
+        s.blit(self.draw_room_background(w), (0, 0))
+
         def block(cell,color,height=12):
             px,py=self.iso(cell,w);py+=9*z
             shadow(s,px+4*z,py+2*z,37*z,15*z)
@@ -419,16 +523,8 @@ class Scene:
             poly(s,tuple(max(0,c-15) for c in color),[(px,py+7*z),(px+14*z,py),(px+14*z,py-height*z),(px,py+(7-height)*z)])
             poly(s,color,[(px,py-(height+7)*z),(px+14*z,py-height*z),(px,py+(7-height)*z),(px-14*z,py-height*z)])
             return px,py
-        px,py=block((0,1),(157,146,117),24)
-        for row in range(4):
-            y = py + (-16 + row * 6) * z
-            line(s, (104, 94, 82), (px - 13*z, y), (px, y + 6.5*z))
-            line(s, (123, 109, 92), (px, y + 6.5*z), (px + 13*z, y))
-        rect(s,(52,46,42),(px-8*z,py-15*z,15*z,15*z))
-        line(s, (189, 173, 137), (px-9*z, py-16*z), (px+8*z, py-16*z), 2)
-        if w.fire['lit']:
-            for i in range(3):
-                poly(s,(229,147,70) if i%2 else (248,198,99),[(px+(-7+i*5)*z,py),(px+(-4+i*5)*z,py-(10+(int(app.anim*4)+i)%3*2)*z),(px+(i*5)*z,py)])
+        px,py=self.iso((0,1),w)
+        draw_room_hearth(s,px,py,z,w.fire['lit'],int(app.anim*4))
         for i in range(2):
             cell=(1+i,4);bx,by=block(cell,((138,157,113),(113,153,157))[i],5)
             blanket = ((138,157,113),(113,153,157))[i]
@@ -438,33 +534,6 @@ class Scene:
             line(s, (96, 70, 51), (bx-12*z, by+z), (bx, by+7*z), 2)
             line(s, (145, 98, 61), (bx, by+7*z), (bx+13*z, by), 2)
             poly(s,(244,222,180),[(bx-9*z,by-9*z),(bx,by-14*z),(bx+8*z,by-10*z),(bx,by-5*z)])
-        for cell in ((3,3),(4,3),(2,2),(1,2)):
-            cx,cy=block(cell,(132,146,96),5)
-            for dx,dy in ((-10,1),(9,1),(0,6)):
-                line(s,(94,70,48),(cx+dx*z,cy+dy*z),(cx+dx*z,cy+(dy+6)*z),max(1,round(z)))
-            line(s,(204,184,119),(cx-9*z,cy-5*z),(cx,cy-z))
-            line(s,(112,81,52),(cx-12*z,cy-3*z),(cx-12*z,cy-15*z),max(1,round(2*z)))
-            line(s,(112,81,52),(cx-12*z,cy-15*z),(cx,cy-9*z),max(1,round(3*z)))
-            line(s, (163, 119, 74), (cx-11*z, cy-12*z), (cx, cy-7*z))
-            for offset in (-5, 1, 7):
-                rect(s, (166, 173, 113), (cx+offset*z, cy-2*z, 2*z, z))
-        tabletop=[self.iso(c,w) for c in ((2.55,1.6),(4.55,1.6),(4.55,2.6),(2.55,2.6))]
-        for tx,ty in tabletop:
-            line(s,(105,71,47),(tx,ty-2*z),(tx,ty+13*z),max(1,round(2*z)))
-        poly(s,(115,80,49),[(x,y-3*z) for x,y in tabletop])
-        poly(s,(199,153,92),[(x,y-6*z) for x,y in tabletop])
-        for y in (1.85,2.1,2.35):
-            p1=self.iso((2.6,y),w);p2=self.iso((4.5,y),w)
-            line(s,(163,114,66),(p1[0],p1[1]-6*z),(p2[0],p2[1]-6*z))
-        line(s, (217, 175, 111), (tabletop[3][0], tabletop[3][1]-6*z),
-             (tabletop[2][0], tabletop[2][1]-6*z))
-        line(s, (130, 87, 54), (tabletop[3][0], tabletop[3][1]-2*z),
-             (tabletop[2][0], tabletop[2][1]-2*z), 2)
-        portions=min(2,w.servings+sum(bool((a.action or {}).get('paid')) for a in w.agents if (a.action or {}).get('kind')=='eat'))
-        for i in range(2):
-            tx,ty=self.iso((3+i,2.15),w)
-            pygame.draw.ellipse(s,(225,211,171),(round(tx-5*z),round(ty-9*z),round(10*z),round(5*z)))
-            if i<portions:pygame.draw.ellipse(s,(169,103,60),(round(tx-3*z),round(ty-8*z),round(6*z),round(3*z)))
         px,py=block((6,1),(152,144,113),18)
         pygame.draw.ellipse(s,(58,67,62),(round(px-10*z),round(py-24*z),round(20*z),round(11*z)))
         pygame.draw.ellipse(s,(172,111,68),(round(px-7*z),round(py-22*z),round(14*z),round(5*z)))
@@ -483,28 +552,53 @@ class Scene:
                 line(s,(104,71,45),(bx,by+yy*z),(bx+12*z,by+(yy-6)*z))
                 rect(s,(230,192,110),(bx+5*z,by+(yy-4)*z,2*z,z))
             line(s,(225,182,108),(bx,by-18*z),(bx,by+3*z))
-        actors=sorted((a for a in w.agents if w.inside(a)),key=lambda a:sum(a.place['cell']))
-        for a in actors:
-            px,py=self.iso(app.place(a)['cell'],w);act=a.action or {}
-            moving=tuple(a.place['cell'])!=tuple(act.get('target',a.place['cell']))
-            kind='move' if moving else {'rest':'rest','eat':'eat','sleep':'sleep','cook':'cook','craft':'build'}.get(act.get('kind'),'idle')
-            self.actor(app,a,(px,py+12*z),kind,'up' if kind=='cook' else 'down',z)
-        for p in w.pets:
-            if p['place']['zone']!='cabin':continue
-            px,py=self.iso(p['place']['cell'],w);spr=scale(pet_art(p['kind'],p['pose'],int(app.anim*3)%2,p['id']),z*.5)
-            s.blit(spr,(round(px-spr.get_width()/2),round(py+12*z-spr.get_height())))
+        def foot(cell):
+            x,y=self.iso(cell,w)
+            return x,y+12*z
+
+        actors=[a for a in w.agents if w.inside(a)]
+        items = [(foot(app.place(a)['cell']), 'actor', a) for a in actors]
+        items.extend((foot(p['place']['cell']), 'pet', p)
+                     for p in w.pets if p['place']['zone']=='cabin')
+        items.extend((foot(cell), 'chair', None) for cell in ((3,3),(4,3),(2,2),(1,2)))
+
+        corners = [foot(cell) for cell in ((2.55,1.6),(4.55,1.6),(4.55,2.6),(2.55,2.6))]
+        left, front, right = corners[3], corners[2], corners[1]
+
+        def in_front_of_table(x, y):
+            # Project the near perimeter at this x and compare it with the moving foot.
+            edge_x = max(left[0], min(x, right[0]))
+            edge_y = front[1] - abs(edge_x - front[0])/2
+            return y >= edge_y
+
+        def draw_item(item):
+            (x,y),kind,data=item
+            if kind == 'chair':
+                draw_room_chair(s,x,y,z)
+            elif kind == 'pet':
+                spr=scale(pet_art(data['kind'],data['pose'],int(app.anim*3)%2,data['id']),z*.5)
+                s.blit(spr,(round(x-spr.get_width()/2),round(y-spr.get_height())))
+            else:
+                act=data.action or {}
+                moving=tuple(data.place['cell'])!=tuple(act.get('target',data.place['cell']))
+                pose='move' if moving else {'rest':'rest','eat':'eat','sleep':'sleep','cook':'cook','craft':'build'}.get(act.get('kind'),'idle')
+                self.actor(app,data,(x,y),pose,'up' if pose=='cook' else 'down',z)
+
+        layers = ([], [])
+        for item in sorted(items, key=lambda item: item[0][1]):
+            layers[in_front_of_table(*item[0])].append(item)
+        for item in layers[0]:
+            draw_item(item)
+        self.draw_room_table(s,w,corners,z)
+        for item in layers[1]:
+            draw_item(item)
         if w.night():
             s.fill((171,172,200),special_flags=pygame.BLEND_RGB_MULT)
-        if w.fire['lit']:
-            px,py=self.iso((0,1),w)
-            # Shift the broad pool toward the floor, with a smaller glow at the flame.
-            warm_light(s,px+14*z,py+19*z,174*z,113*z,1.18)
-            warm_light(s,px,py+2*z,78*z,66*z,1.55)
         if 'lamp' in w.decorations:
             px,py=self.iso(DECORATIONS['lamp']['cell'],w)
             warm_light(s,px-7*z,py+2*z,126*z,92*z,.95)
             warm_light(s,px,py-20*z,66*z,69*z,1.45)
-        if w.fire['lit'] or 'lamp' in w.decorations:
+        if 'lamp' in w.decorations:
             for i in range(10):
                 age = (app.anim * (.12 + i % 3 * .02) + i / 10) % 1
                 x = 263 + i * 12 + math.sin(age * 7 + i) * 9
@@ -520,3 +614,25 @@ class Scene:
         app.text(w.house['name']+' ／ 屋根なし室内',14,46,14,CREAM)
         names='・'.join(('ハル','アオ')[a.id] for a in actors) or 'いまは留守です'
         app.text('室内：'+names,14,65,10,CREAM)
+
+    def draw_room_table(self,s,w,corners,z):
+        for x,y in corners:
+            shadow(s,x,y,8*z,4*z)
+            line(s,(100,66,44),(x,y-15*z),(x,y),max(1,round(3*z)))
+            line(s,(154,104,59),(x,y-12*z),(x,y-z))
+        top=[(x,y-18*z) for x,y in corners]
+        bottom=[(x,y-14*z) for x,y in corners]
+        for i,j,color in ((3,2,(125,83,49)),(2,1,(153,105,60))):
+            poly(s,color,[top[i],top[j],bottom[j],bottom[i]])
+        poly(s,(199,153,92),top)
+        for y in (1.85,2.1,2.35):
+            p1=self.iso((2.6,y),w);p2=self.iso((4.5,y),w)
+            line(s,(163,114,66),(p1[0],p1[1]-6*z),(p2[0],p2[1]-6*z))
+        line(s,(217,175,111),top[3],top[2])
+        portions=min(2,w.servings+sum(bool((a.action or {}).get('paid')) for a in w.agents
+                                      if (a.action or {}).get('kind')=='eat'))
+        for i in range(2):
+            x,y=self.iso((3+i,2.15),w)
+            pygame.draw.ellipse(s,(225,211,171),(round(x-5*z),round(y-9*z),round(10*z),round(5*z)))
+            if i<portions:
+                pygame.draw.ellipse(s,(169,103,60),(round(x-3*z),round(y-8*z),round(6*z),round(3*z)))
