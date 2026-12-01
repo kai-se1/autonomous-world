@@ -3,10 +3,12 @@ from functools import lru_cache
 import math
 import pygame
 from .sideworld import DECORATIONS
+from .landscape_art import earth_tile, ravine_water, shade, snow_bank, tree, tributary
 from .pixelart import person
+from .room_art import room_backdrop
 from .hearth_view import pet_art,sleeper
 from .cabin_view import resident as meal_sprite
-from .side_lighting import (chimney_smoke, cloud_alpha, mix, shadow, sky_image,
+from .side_lighting import (chimney_smoke, mix, shadow, sky_image,
                             tinted_sprite, warm_light, winter_particles)
 
 SKY=(133,191,206);INK=(52,48,49);CREAM=(248,237,205);WOOD=(114,78,54)
@@ -15,32 +17,6 @@ def line(s,c,a,b,w=1):pygame.draw.line(s,c,tuple(map(round,a)),tuple(map(round,b
 def poly(s,c,p):pygame.draw.polygon(s,c,[tuple(map(round,q)) for q in p])
 @lru_cache(maxsize=1024)
 def scale(s,z):return pygame.transform.scale(s,(max(1,round(s.get_width()*z)),max(1,round(s.get_height()*z))))
-
-@lru_cache(maxsize=8)
-def tree(kind=0):
-    s=pygame.Surface((64,96),pygame.SRCALPHA)
-    rect(s,(77,63,47),(28,47,10,47));rect(s,(125,91,52),(30,48,5,46))
-    for y in range(52,91,11):line(s,(73,59,46),(30,y),(35,y-3))
-    if kind%2:
-        for y,w in ((9,14),(23,23),(39,29)):
-            poly(s,(38,81,66),[(32,y),(32-w,y+29),(32+w,y+29)])
-            poly(s,(68,119,75),[(32,y+2),(32-w+4,y+25),(32+9,y+23)])
-            line(s,(110,151,85),(29,y+12),(19,y+24),2)
-    else:
-        for box in ((8,22,45,39),(17,9,37,41),(1,37,41,30),(27,31,36,35)):
-            pygame.draw.ellipse(s,(40,82,58),box)
-        for box in ((7,24,36,29),(17,12,30,28),(27,29,29,25),(4,38,29,22)):
-            pygame.draw.ellipse(s,(66,119,69),box)
-        for box in ((15,22,17,12),(29,16,15,12),(35,35,16,10),(11,42,13,8)):
-            pygame.draw.ellipse(s,(113,153,79),box)
-        for x,y in ((18,23),(27,20),(39,37),(10,42),(34,17)):rect(s,(163,180,102),(x,y,3,2))
-    for i in range(180):
-        x, y = (i * 37 + i // 9) % 64, (i * 23 + i // 7) % 92
-        r, g, b, alpha = s.get_at((x, y))
-        if alpha:
-            shift = (-18, -9, 9, 18)[i % 4]
-            s.set_at((x, y), (r + shift, g + shift, b + shift))
-    return s
 
 @lru_cache(maxsize=4)
 def cloud(kind):
@@ -138,6 +114,8 @@ class Scene:
                 (.18,212,43,(101,147,150),(43,65,91)),
                 (.32,253,27,(71,119,109),(31,59,68)))
         for layer,(parallax,base,amp,day,night) in enumerate(layers):
+            if layer == 2:
+                tributary(s, (self.x - 79) * 1.8, light / 12)
             offset=self.x*16*parallax
             def ridge(x):
                 wx=x+offset
@@ -180,48 +158,48 @@ class Scene:
             snow=mix((125,156,186),(226,236,229),min(1,light/10))
             snow_edge=color((169,199,194),(69,98,133))
             grass=color((89,125,68),(47,79,74))
-            for x in range(left,right):
-                ground=w.ground(x);px,py=self.project(x,ground);tw=math.ceil(16*z)+1
-                nextground=w.ground(min(w.width-1,x+1));slope=nextground-ground if abs(nextground-ground)<=1 else 0
-                endy=py+slope*16*z
-                poly(s,soil,[(px,py),(px+tw,endy),(px+tw,400),(px,400)])
-                rock_depth=3+round(math.sin(x*.35))
-                for gy in range(ground+1,35):
-                    _,yy=self.project(x,gy)
-                    if yy>=400:break
-                    if yy+16*z<0:continue
-                    base=soil if gy<ground+rock_depth else stone
-                    variation=(x*31+gy*17+x*gy*13)%15-7
-                    c=tuple(v+variation for v in base)
-                    rect(s,c,(px,yy,tw,16*z+1))
-                    for k in range(5):
-                        hx=(x*31+gy*17+k*7)%14;hy=(x*11+gy*23+k*5)%14
-                        shade=(-12,9,19,-7,13)[k]
-                        rect(s,tuple(v+shade for v in c),(px+hx*z,yy+hy*z,(2+k%3)*z,z))
-                poly(s,grass,[(px,py),(px+tw,endy),(px+tw,endy+5*z),(px,py+5*z)])
-                for k in (3,8,13):
-                    d=(x*13+k*7)%4
-                    rect(s,grass,(px+k*z,py+(slope*k+3)*z,2*z,(2+d)*z))
-                    rect(s,snow_edge,(px+k*z,py+(slope*k+1)*z,(2+d)*z,2*z))
-                line(s,snow,(px,py),(px+tw,endy),max(2,round(2*z)))
+            for x in range(left, right):
+                ground = w.ground(x)
+                px, py = self.project(x, ground)
+                nextground = w.ground(x + 1)
+                slope = nextground - ground if abs(nextground - ground) <= 1 else 0
+                rise = slope * 16 * z
+                width = max(1, round(px + 16 * z) - round(px))
+                end = px + width
+                poly(s, shade(soil, -9), [(px, py), (end, py + rise), (end, 400), (px, 400)])
+                # Sample the same rock seam on both sides of each world column.
+                tile_height = 16 * z
+                seam = [tile_height * (2.35 + .8 * math.sin((x + dx / width) * .47)
+                                       + .16 * math.sin((x + dx / width) * 8.1))
+                        for dx in range(0, width, 3)]
+                for depth in range(max(0, math.ceil((400 - py) / (16 * z)))):
+                    yy = py + depth * 16 * z + max(0, rise)
+                    if yy >= 400:
+                        break
+                    if yy + 16 * z < 0:
+                        continue
+                    variant = (x * 31 + depth * 17 + x * depth * 13) % 9
+                    size = math.ceil(tile_height)
+                    soil_tile = earth_tile(False, shade(soil, -min(depth, 5) * 3), variant, size)
+                    rock_tile = earth_tile(True, shade(stone, (depth % 4) * 2 - 6), variant, size)
+                    height = max(1, round(yy + tile_height) - round(yy))
+                    if (depth + 1) * tile_height <= min(seam) or depth * tile_height >= max(seam):
+                        tile = soil_tile if depth * tile_height < min(seam) else rock_tile
+                        s.blit(tile, (round(px), round(yy)), (0, 0, width, height))
+                        continue
+                    for dx, boundary in zip(range(0, width, 3), seam):
+                        column = min(3, width - dx)
+                        split = max(0, min(height, round(boundary - depth * tile_height)))
+                        s.blit(soil_tile, (round(px) + dx, round(yy)), (dx, 0, column, split))
+                        s.blit(rock_tile, (round(px) + dx, round(yy) + split),
+                               (dx, split, column, height - split))
+                        if 0 < split < height:
+                            rect(s, shade(stone, -12), (round(px) + dx, round(yy) + split, column, 1))
+                if not 93 <= x <= 105:
+                    snow_bank(s, px, py, width, rise, z, snow, snow_edge, grass, x)
             self.terrain_image=s;self.terrain_key=key;s=target
         s.blit(self.terrain_image,(0,0))
-        blade=color((106,149,70),(60,103,64))
-        for x in range(left,right):
-            px,py=self.project(x,w.ground(x))
-            if x%3==0:
-                sway=round(math.sin(time*1.8+x)*z)
-                for k in range(3):line(s,blade,(px+(3+k*4)*z,py),(px+(2+k*4)*z+sway,py-3*z))
-        # A narrow waterfall drops into the real ravine; bridge deck is separate.
-        for x in range(max(93,left),min(106,right)):
-            px,py=self.project(x,25)
-            rect(s,(67,126,143),(px,py-2*z,17*z,6*z))
-            for k in range(2):line(s,(138,190,186),(px+(k*8+int(time*4)%8)*z,py),(px+(k*8+4)*z,py))
-        wx,wy=self.project(94,w.surface(94)+1)
-        rect(s,(77,146,162),(wx,wy,9*z,(25-w.surface(94)-1)*16*z))
-        for k in range(9):
-            yy=wy+((k*23+time*27)%max(1,(25-w.surface(94)-1)*16*z))
-            rect(s,(178,218,209),(wx+2*z,yy,3*z,6*z))
+        ravine_water(s, self.project, w.surface(94), z, time, light / 12)
         for x in range(max(92,left),min(108,right)):
             px,py=self.project(x,w.surface(x))
             rect(s,(102,71,49),(px,py,17*z,5*z));rect(s,(188,147,87),(px,py,15*z,2*z))
@@ -231,9 +209,16 @@ class Scene:
         ambient=color((255,255,255),(140,162,201))
         for x in range(left,right):
             if x%7==1 and not (65<=x<=81 or 90<=x<=108):
-                px,py=self.project(x,w.surface(x));spr=scale(tinted_sprite(tree(x%2),ambient),z*.72)
+                px,py=self.project(x,w.surface(x));spr=scale(tinted_sprite(tree((x // 7) % 8, round(2 * math.sin(time * 1.45 + x))),ambient),z*.8)
                 shadow(s,px+5*z,py+2*z,44*z,9*z)
                 s.blit(spr,(round(px-spr.get_width()/2),round(py-spr.get_height()+4*z)))
+                if (x // 7) % 2 == 0:
+                    for i in range(3):
+                        age = (time * .22 + i * .34 + x * .13) % 1
+                        lx = px + z * (age * 25 + math.sin(age * 10 + i) * 7)
+                        ly = py + z * (-46 + age * 43)
+                        leaf = color((161, 133, 75), (113, 111, 78))
+                        line(s, leaf, (lx - 1, ly), (lx + 1, ly + math.sin(age * 14)))
         # Resource artwork follows actual amounts.
         for r in w.resources:
             if not left<=r['x']<=right or r['amount']<=0:continue
@@ -253,7 +238,8 @@ class Scene:
         hx,hy=self.project(w.house['x'],w.surface(w.house['x']))
         image=scale(tinted_sprite(house_art(w.house['expanded'],w.night()),ambient),z)
         self.house_hit=pygame.Rect(round(hx+(16-62)*z),round(hy-image.get_height()+5*z),*image.get_size())
-        shadow(s,self.house_hit.centerx,hy+3*z,image.get_width(),16*z)
+        shadow(s,self.house_hit.centerx,hy+3*z,image.get_width()*1.17,19*z)
+        shadow(s,self.house_hit.centerx,hy+2*z,image.get_width()*.78,6*z)
         s.blit(image,self.house_hit)
         if w.fire['lit']:
             chimney_x=(117 if w.house['expanded'] else 89)*z+self.house_hit.left
@@ -304,25 +290,39 @@ class Scene:
             source = person(a.id, kind, direction, frame, expression, blink)
         spr=scale(source,z*.5);hit=pygame.Rect(round(foot[0]-spr.get_width()/2),round(foot[1]-spr.get_height()),*spr.get_size())
         if not hit.colliderect(app.canvas.get_rect()):return
-        shadow(app.canvas,*foot,23*z,8*z)
+        shadow(app.canvas,*foot,26*z,9*z)
+        shadow(app.canvas,*foot,13*z,4*z)
         if a.id==app.selected:pygame.draw.ellipse(app.canvas,(248,215,119),(round(foot[0]-9*z),round(foot[1]-3*z),round(18*z),round(5*z)),1)
         app.canvas.blit(spr,hit);self.hits[a.id]=hit
         if a.id==app.selected:app.text(('ハル','アオ')[a.id],hit.x,hit.y-13,10)
     def interior(self,app):
         s,w=app.canvas,app.world;z=self.zoom
-        s.fill((40,50,57) if w.night() else (64,80,77))
-        warm_light(s,320,222,580,320,.35)
+        s.blit(room_backdrop(w.night()), (0, 0))
         shadow(s,320,106+(w.house['width']+5)*9*z,285*z,44*z)
-        # Roofless slanting room: per-tile boards and only low foreground walls.
-        for y in range(7):
-            for x in range(w.house['width']):
-                px,py=self.iso((x,y),w);c=(165+(x+y)%3*4,119+(x+y)%2*3,77)
-                poly(s,c,[(px,py),(px+18*z,py+9*z),(px,py+18*z),(px-18*z,py+9*z)])
-                line(s,(126,89,61),(px-18*z,py+9*z),(px,py+18*z))
-                line(s,(196,151,93),(px,py+2*z),(px+13*z,py+9*z))
-                if (x+y)%2==0:
-                    line(s,(141,98,64),(px-5*z,py+8*z),(px+4*z,py+12*z))
-                    rect(s,(112,79,57),(px+6*z,py+10*z,z,z))
+        # Long staggered floorboards follow the isometric x axis.
+        def floor_point(x, y):
+            return self.iso((x, y), w)
+
+        width = w.house['width']
+        for row in range(21):
+            y = row / 3
+            next_y = (row + 1) / 3
+            start = 0
+            for end in (*range(1 + row % 3, width, 3), width):
+                corners = [floor_point(u, v) for u, v in
+                           ((start, y), (end, y), (end, next_y), (start, next_y))]
+                tone = (row * 23 + end * 17) % 23 - 11
+                face = shade((169, 118, 78), tone - (8 if row < 3 else 0))
+                poly(s, face, corners)
+                line(s, shade(face, -31), corners[2], corners[3])
+                line(s, shade(face, -24), corners[1], corners[2])
+                line(s, shade(face, 14), floor_point(start, y + .055), floor_point(end, y + .055))
+                for grain in range(3):
+                    gx = start + (end - start) * (.17 + grain * .22)
+                    gy = y + (.13 if grain % 2 else .24)
+                    line(s, shade(face, -13), floor_point(gx, gy),
+                         floor_point(min(end - .06, gx + .27), gy))
+                start = end
         for x in range(w.house['width']):
             px,py=self.iso((x,0),w)
             poly(s,(112,82,60),[(px,py-23*z),(px+18*z,py-14*z),(px+18*z,py+9*z),(px,py)])
@@ -335,6 +335,18 @@ class Scene:
             poly(s,(134,96,63),[(px-18*z,py-14*z),(px,py-23*z),(px,py),(px-18*z,py+9*z)])
             for yy in (17,10,3):
                 line(s,(112,78,53),(px-18*z,py+(9-yy)*z),(px,py-yy*z))
+        # Grain and knots follow the direction of the wall boards.
+        for side, length in ((0, width), (1, 7)):
+            for index in range(length):
+                px, py = self.iso((0, index) if side else (index, 0), w)
+                sign = -1 if side else 1
+                for row in range(3):
+                    inset = 3 + (index * 7 + row * 5) % 8
+                    x = px + sign * inset * z
+                    y = py + (inset / 2 - 20 + row * 7) * z
+                    line(s, (121, 86, 58), (x, y), (x + sign * 5 * z, y + 2.5 * z))
+                    if (index + row) % 3 == 0:
+                        rect(s, (85, 62, 47), (x, y, 2 * z, z))
         # Small windows reflect the same world's clock.
         for cell in ((2,0),(5,0)):
             px,py=self.iso(cell,w);poly(s,(89,68,53),[(px+2*z,py-18*z),(px+14*z,py-12*z),(px+14*z,py+2*z),(px+2*z,py-4*z)])
@@ -350,6 +362,18 @@ class Scene:
         px,py=self.iso((2,2),w)
         poly(s,(143,92,76),[(px,py),(px+70*z,py+35*z),(px+16*z,py+62*z),(px-54*z,py+27*z)])
         poly(s,(196,145,103),[(px,py+5*z),(px+60*z,py+35*z),(px+16*z,py+56*z),(px-44*z,py+27*z)])
+        # Woven geometric repeats and short fringe on the rug's visible edges.
+        for row in range(4):
+            for col in range(5):
+                cx = px + (col * 12 - row * 12) * z
+                cy = py + (11 + (col + row) * 6) * z
+                poly(s, (169, 109, 84), [(cx, cy - 3*z), (cx + 6*z, cy),
+                       (cx, cy + 3*z), (cx - 6*z, cy)])
+                rect(s, (221, 172, 117), (cx-z, cy-z, 2*z, 2*z))
+        for i in range(1, 19):
+            cx, cy = px + (-54 + i * 3.7) * z, py + (27 + i * 1.85) * z
+            line(s, (218, 169, 114), (cx, cy), (cx - 2*z, cy + z))
+
         def block(cell,color,height=12):
             px,py=self.iso(cell,w);py+=9*z
             shadow(s,px+4*z,py+2*z,37*z,15*z)
@@ -358,12 +382,23 @@ class Scene:
             poly(s,color,[(px,py-(height+7)*z),(px+14*z,py-height*z),(px,py+(7-height)*z),(px-14*z,py-height*z)])
             return px,py
         px,py=block((0,1),(157,146,117),24)
+        for row in range(4):
+            y = py + (-16 + row * 6) * z
+            line(s, (104, 94, 82), (px - 13*z, y), (px, y + 6.5*z))
+            line(s, (123, 109, 92), (px, y + 6.5*z), (px + 13*z, y))
         rect(s,(52,46,42),(px-8*z,py-15*z,15*z,15*z))
+        line(s, (189, 173, 137), (px-9*z, py-16*z), (px+8*z, py-16*z), 2)
         if w.fire['lit']:
             for i in range(3):
                 poly(s,(229,147,70) if i%2 else (248,198,99),[(px+(-7+i*5)*z,py),(px+(-4+i*5)*z,py-(10+(int(app.anim*4)+i)%3*2)*z),(px+(i*5)*z,py)])
         for i in range(2):
             cell=(1+i,4);bx,by=block(cell,((138,157,113),(113,153,157))[i],5)
+            blanket = ((138,157,113),(113,153,157))[i]
+            for offset in (-5, 0, 5):
+                line(s, shade(blanket, 29), (bx+offset*z, by+(offset*.5-1)*z),
+                     (bx+(offset+6)*z, by+(offset*.5-4)*z))
+            line(s, (96, 70, 51), (bx-12*z, by+z), (bx, by+7*z), 2)
+            line(s, (145, 98, 61), (bx, by+7*z), (bx+13*z, by), 2)
             poly(s,(244,222,180),[(bx-9*z,by-9*z),(bx,by-14*z),(bx+8*z,by-10*z),(bx,by-5*z)])
         for cell in ((3,3),(4,3),(2,2),(1,2)):
             cx,cy=block(cell,(132,146,96),5)
@@ -372,6 +407,9 @@ class Scene:
             line(s,(204,184,119),(cx-9*z,cy-5*z),(cx,cy-z))
             line(s,(112,81,52),(cx-12*z,cy-3*z),(cx-12*z,cy-15*z),max(1,round(2*z)))
             line(s,(112,81,52),(cx-12*z,cy-15*z),(cx,cy-9*z),max(1,round(3*z)))
+            line(s, (163, 119, 74), (cx-11*z, cy-12*z), (cx, cy-7*z))
+            for offset in (-5, 1, 7):
+                rect(s, (166, 173, 113), (cx+offset*z, cy-2*z, 2*z, z))
         tabletop=[self.iso(c,w) for c in ((2.55,1.6),(4.55,1.6),(4.55,2.6),(2.55,2.6))]
         for tx,ty in tabletop:
             line(s,(105,71,47),(tx,ty-2*z),(tx,ty+13*z),max(1,round(2*z)))
@@ -380,6 +418,10 @@ class Scene:
         for y in (1.85,2.1,2.35):
             p1=self.iso((2.6,y),w);p2=self.iso((4.5,y),w)
             line(s,(163,114,66),(p1[0],p1[1]-6*z),(p2[0],p2[1]-6*z))
+        line(s, (217, 175, 111), (tabletop[3][0], tabletop[3][1]-6*z),
+             (tabletop[2][0], tabletop[2][1]-6*z))
+        line(s, (130, 87, 54), (tabletop[3][0], tabletop[3][1]-2*z),
+             (tabletop[2][0], tabletop[2][1]-2*z), 2)
         portions=min(2,w.servings+sum(bool((a.action or {}).get('paid')) for a in w.agents if (a.action or {}).get('kind')=='eat'))
         for i in range(2):
             tx,ty=self.iso((3+i,2.15),w)
@@ -418,12 +460,18 @@ class Scene:
         if w.fire['lit']:
             px,py=self.iso((0,1),w)
             # Shift the broad pool toward the floor, with a smaller glow at the flame.
-            warm_light(s,px+14*z,py+19*z,151*z,107*z,1.15)
-            warm_light(s,px,py+2*z,66*z,57*z,1.45)
+            warm_light(s,px+14*z,py+19*z,174*z,113*z,1.18)
+            warm_light(s,px,py+2*z,78*z,66*z,1.55)
         if 'lamp' in w.decorations:
             px,py=self.iso(DECORATIONS['lamp']['cell'],w)
-            warm_light(s,px-7*z,py+2*z,104*z,83*z,.9)
-            warm_light(s,px,py-20*z,52*z,57*z,1.4)
+            warm_light(s,px-7*z,py+2*z,126*z,92*z,.95)
+            warm_light(s,px,py-20*z,66*z,69*z,1.45)
+        if w.fire['lit'] or 'lamp' in w.decorations:
+            for i in range(10):
+                age = (app.anim * (.12 + i % 3 * .02) + i / 10) % 1
+                x = 263 + i * 12 + math.sin(age * 7 + i) * 9
+                y = 175 + (i * 13) % 69 - age * 25
+                rect(s, mix((110, 83, 59), (207, 159, 93), math.sin(age * math.pi)), (x, y, 1, 1))
         # Cold reflections stay visible through the warm room lighting.
         snow=(153,172,207) if w.night() else (230,239,232)
         for cell in ((2,0),(5,0)):
