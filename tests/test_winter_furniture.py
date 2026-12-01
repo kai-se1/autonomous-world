@@ -13,13 +13,19 @@ from autonomous_world.sideworld import DECORATIONS, SideWorld
 class WinterFurnitureTests(unittest.TestCase):
     def test_cost_placement_and_save_roundtrip(self):
         world=SideWorld()
-        world.stock['wood']=9
+        world.stock['wood']=sum(item['wood'] for item in DECORATIONS.values())
         for kind in DECORATIONS:
             self.assertTrue(world.place_decoration(kind)[0])
         self.assertEqual(world.stock['wood'],0)
         self.assertEqual(world.comfort(),80)
         self.assertFalse(world.place_decoration('lamp')[0])
         self.assertEqual(world.stock['wood'],0)
+
+        slots=[item['cell'] for item in DECORATIONS.values()]
+        self.assertEqual(len(slots),len(set(slots)))
+        for x,y in slots:
+            self.assertTrue(x==0 or y==0)
+            self.assertTrue(0<=x<world.house['width'] and 0<=y<=6)
         self.assertTrue(all(world.route_room(world.cells()['door'],cell) is not None
                             for cell in world.cells().values()))
         with tempfile.TemporaryDirectory() as directory:
@@ -28,6 +34,20 @@ class WinterFurnitureTests(unittest.TestCase):
             loaded=SideWorld.load(path)
             self.assertEqual(loaded.decorations,world.decorations)
             self.assertEqual(loaded.state(),world.state())
+
+    def test_new_furniture_cost_and_comfort(self):
+        for kind in ('painting','clock','chest','candle','weaving'):
+            with self.subTest(kind=kind):
+                world=SideWorld()
+                cost=DECORATIONS[kind]['wood']
+                world.stock['wood']=cost-1
+                self.assertFalse(world.place_decoration(kind)[0])
+                self.assertEqual(world.stock['wood'],cost-1)
+                self.assertEqual(world.comfort(),50)
+                world.stock['wood']=cost+1
+                self.assertTrue(world.place_decoration(kind)[0])
+                self.assertEqual(world.stock['wood'],1)
+                self.assertEqual(world.comfort(),60)
 
     def test_missing_materials_and_legacy_save(self):
         world=SideWorld()
@@ -74,11 +94,15 @@ class WinterFurnitureTests(unittest.TestCase):
         try:
             app.command('house')
             app.command('furniture')
-            app.world.stock['wood']=9
+            app.world.stock['wood']=sum(item['wood'] for item in DECORATIONS.values())
             app.render()
-            self.assertIn('decorate:lamp',app.controls)
             app.command('decorate:lamp')
             self.assertIn('lamp',app.world.decorations)
+            for kind in DECORATIONS:
+                self.assertIn('decorate:'+kind,app.controls)
+                if kind!='lamp':
+                    app.command('decorate:'+kind)
+            self.assertEqual(set(app.world.decorations),set(DECORATIONS))
             app.render()
             self.assertGreater(pygame.mask.from_threshold(app.canvas,(230,239,232),(1,1,1,255)).count(),0)
             inside=pygame.image.tostring(app.canvas,'RGB')

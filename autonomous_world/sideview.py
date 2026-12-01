@@ -1,7 +1,7 @@
 """Playable side-view observer. Run with python -m autonomous_world.sideview."""
 import argparse,json,math,time
 from pathlib import Path
-from .sideworld import SideWorld,NAMES,LABELS,DECORATIONS
+from .sideworld import SideWorld,NAMES,LABELS,DECORATIONS,MAX_ROOM_COMFORT
 INK=(52,48,49)
 CREAM=(248,237,205)
 WOOD=(114,78,54)
@@ -210,10 +210,11 @@ class SideApp:
             self.screen.fill((37,42,43))
         self.screen.blit(self.scaled_canvas,self.offset)
     def furniture_menu(self):
-        rect(self.canvas,CREAM,(431,44,205,132))
-        pygame.draw.rect(self.canvas,WOOD,(431,44,205,132),1)
+        bounds=(431,44,205,42+27*len(DECORATIONS))
+        rect(self.canvas,CREAM,bounds)
+        pygame.draw.rect(self.canvas,WOOD,bounds,1)
         self.text('家具を作って壁際に設置',439,51,11)
-        self.text('快適さ '+str(self.world.comfort())+' / 80',439,68,10)
+        self.text(f'快適さ {self.world.comfort()} / {MAX_ROOM_COMFORT}',439,68,10)
         for index,(kind,item) in enumerate(DECORATIONS.items()):
             y=85+index*27
             self.button('decorate:'+kind,item['name']+' 木材'+str(item['wood']),(439,y,151,22),kind in self.world.decorations)

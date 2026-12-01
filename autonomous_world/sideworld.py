@@ -10,7 +10,13 @@ DECORATIONS={
     'bookshelf':dict(name='本棚',wood=4,cell=(5,0)),
     'lamp':dict(name='ランプ',wood=2,cell=(6,0)),
     'plant':dict(name='鉢植え',wood=3,cell=(7,0)),
+    'painting':dict(name='壁掛け絵画',wood=2,cell=(1,0),wall=True),
+    'clock':dict(name='置時計',wood=3,cell=(3,0)),
+    'chest':dict(name='収納箱',wood=4,cell=(4,0)),
+    'candle':dict(name='キャンドル台',wood=2,cell=(0,5)),
+    'weaving':dict(name='壁掛け織物',wood=3,cell=(0,3),wall=True),
 }
+MAX_ROOM_COMFORT=80
 NAMES=('ハル','アオ')
 LABELS={'wood':'木材','stone':'石材','food':'食料'}
 def clock_hour(tick):return (16+tick/100)%24
@@ -78,7 +84,7 @@ class SideWorld:
         return dict(door=(4,6),cook=(6,2),craft=(6,4),chair0=(3,3),chair1=(4,3),bed0=(1,4),bed1=(2,4),warm0=(2,2),warm1=(1,2),lounge0=(7,2),lounge1=(7,3))
     def blocked(self):return {(0,1),(1,1),(3,2),(4,2),(6,1),(7,1),(1,5),(2,5),(6,5)}|({(8,2)} if self.furniture['complete'] else set())
     def comfort(self):
-        return 50+10*len(self.decorations)
+        return min(MAX_ROOM_COMFORT,50+10*len(self.decorations))
     def place_decoration(self,kind):
         if kind not in DECORATIONS:return False,'家具が見つかりません'
         if kind in self.decorations:return False,'設置済みです'
