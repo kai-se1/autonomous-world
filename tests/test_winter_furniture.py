@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ['SDL_VIDEODRIVER']='dummy'
 os.environ['SDL_AUDIODRIVER']='dummy'
@@ -86,6 +87,29 @@ class WinterFurnitureTests(unittest.TestCase):
         self.assertEqual(actor.action['kind'],'rest')
         self.assertEqual(actor.action['lease'],'lounge0')
         self.assertIsNotNone(world.route_room(actor.place['cell'],world.cells()['lounge0']))
+
+    def test_table_draw_order_follows_the_interpolated_foot(self):
+        from autonomous_world.sideview import SideApp
+
+        app = SideApp(audio=False)
+        try:
+            app.command('house')
+            actor = app.world.agents[0]
+            actor.place = dict(zone='cabin', cell=[5, 2])
+            app.previous_places[actor.id] = dict(zone='cabin', cell=[5, 1])
+            with patch.object(app.scene, 'actor') as draw_actor, \
+                 patch.object(app.scene, 'draw_room_table') as draw_table:
+                order = []
+                draw_actor.side_effect = lambda *args: order.append('actor')
+                draw_table.side_effect = lambda *args: order.append('table')
+                for accumulator, expected in ((0, ['actor', 'table']),
+                                              (.24, ['table', 'actor'])):
+                    order.clear()
+                    app.accumulator = accumulator
+                    app.scene.interior(app)
+                    self.assertEqual(order, expected)
+        finally:
+            app.close()
 
     def test_furniture_menu_and_winter_render(self):
         import pygame

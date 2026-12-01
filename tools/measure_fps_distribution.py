@@ -1,5 +1,6 @@
 """Run from the repository root with both SDL drivers set to dummy."""
 
+import argparse
 import json
 import os
 import platform
@@ -14,10 +15,14 @@ import winreg
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from autonomous_world.sideview import SideApp
-from autonomous_world.sideworld import SideWorld
+from autonomous_world.sideworld import DECORATIONS, SideWorld
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--interior", action="store_true", help="Measure the furnished night interior without an FPS cap.")
+    parser.add_argument("--output", type=Path, default=Path("verification/fps-distribution.json"))
+    args = parser.parse_args()
     if any(os.environ.get(name) != "dummy" for name in ("SDL_VIDEODRIVER", "SDL_AUDIODRIVER")):
         raise SystemExit("Set SDL_VIDEODRIVER and SDL_AUDIODRIVER to dummy before measuring.")
 
@@ -29,11 +34,18 @@ def main():
     seed = 42
     duration_seconds = 15
     warmup_seconds = 2
-    fps_cap = 30
+    fps_cap = 0 if args.interior else 30
     threshold_ms = 33.4
     world = SideWorld(seed)
     app = SideApp(world)
     try:
+        if args.interior:
+            world.tick = 700
+            world.decorations = list(DECORATIONS)
+            for actor, cell in zip(world.agents, ((4, 1), (3, 4))):
+                actor.place = dict(zone="cabin", cell=list(cell))
+            app.command("house")
+            app.paused = True
         conditions = {
             "os": platform.platform(),
             "cpu": cpu,
@@ -44,7 +56,7 @@ def main():
             "audio_driver": os.environ["SDL_AUDIODRIVER"],
             "audio_mixer_initialized": pygame.mixer.get_init() is not None,
             "resolution": app.screen.get_size(),
-            "scene": "outdoor",
+            "scene": "furnished night interior" if args.interior else "outdoor",
             "camera_center": [app.scene.x, app.scene.y],
             "residents": len(world.agents),
             "zoom": app.scene.zoom,
@@ -54,8 +66,12 @@ def main():
             "warmup_seconds": warmup_seconds,
             "fps_cap": fps_cap,
         }
-        assert not app.scene.room and not app.paused
-        assert (app.screen.get_size(), len(world.agents), app.scene.zoom) == ((1280, 800), 2, 1.25)
+        if args.interior:
+            conditions.update(world_tick=world.tick, paused=app.paused, fire_lit=world.fire["lit"])
+        assert app.scene.room == app.paused == args.interior
+        assert (app.screen.get_size(), len(world.agents), app.scene.zoom) == (
+            (1280, 800), 2, 1.45 if args.interior else 1.25
+        )
         assert pygame.display.get_driver() == "dummy"
 
         clock = pygame.time.Clock()
@@ -66,6 +82,8 @@ def main():
             for event in pygame.event.get():
                 app.handle(event)
             app.update(elapsed)
+            if args.interior:
+                app.anim += elapsed
             app.fps = clock.get_fps()
             app.render()
             pygame.display.flip()
@@ -83,7 +101,7 @@ def main():
         "conditions": conditions,
         "method": {
             "script": "tools/measure_fps_distribution.py",
-            "command": "python.exe tools/measure_fps_distribution.py",
+            "command": "python.exe tools/measure_fps_distribution.py " + " ".join(sys.argv[1:]),
             "interval": "perf_counter between consecutive returns from display.flip, including Clock.tick wait",
             "sampling_window": "Only complete intervals inside seconds 2 through 15 of one run",
             "percentile_method": "statistics.quantiles, inclusive linear interpolation",
@@ -98,8 +116,8 @@ def main():
         "frames_over_threshold": sum(sample > threshold_ms for sample in samples),
         "frame_times_ms": samples,
     }
-    output = Path("verification/fps-distribution.json")
-    output.parent.mkdir(exist_ok=True)
+    output = args.output
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
