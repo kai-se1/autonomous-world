@@ -62,7 +62,7 @@ def house_art(expanded,night,frame=0):
         rect(s,(129,157,76),(x,76,7,3))
     return s
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=len(DECORATIONS))
 def decoration_art(kind):
     surface=pygame.Surface((30,40),pygame.SRCALPHA)
     if kind=='bookshelf':
@@ -78,10 +78,44 @@ def decoration_art(kind):
         rect(surface,(124,89,55),(8,35,14,3))
         poly(surface,(245,194,99),[(7,7),(23,7),(27,18),(3,18)])
         line(surface,(255,226,156),(8,9),(22,9),2)
-    else:
+    elif kind=='plant':
         rect(surface,(149,90,61),(9,28,12,9))
         poly(surface,(79,128,85),[(15,28),(4,18),(9,10),(14,18),(18,6),(25,13),(19,25)])
         line(surface,(137,170,102),(15,28),(17,12),2)
+    elif kind=='painting':
+        poly(surface,(76,49,37),[(3,8),(27,20),(27,38),(3,26)])
+        poly(surface,(208,166,102),[(4,9),(26,20),(26,36),(4,25)])
+        poly(surface,(153,189,188),[(7,13),(23,21),(23,32),(7,24)])
+        rect(surface,(246,216,137),(17,20,3,3))
+        poly(surface,(78,108,88),[(7,24),(12,17),(17,25),(20,24),(23,32)])
+    elif kind=='clock':
+        poly(surface,(86,54,42),[(5,36),(5,20),(10,14),(20,14),(25,20),(25,36)])
+        pygame.draw.circle(surface,(237,207,147),(15,24),7)
+        line(surface,INK,(15,20),(15,24))
+        line(surface,INK,(15,24),(19,25))
+        rect(surface,(161,104,65),(3,35,24,3))
+    elif kind=='chest':
+        poly(surface,(109,67,47),[(2,24),(13,29),(28,22),(28,30),(13,38),(2,32)])
+        poly(surface,(193,135,76),[(2,24),(17,16),(28,22),(13,30)])
+        line(surface,(223,173,96),(3,24),(13,29))
+        line(surface,(73,51,39),(13,30),(13,37))
+        rect(surface,(229,191,111),(18,29,4,3))
+    elif kind=='candle':
+        rect(surface,(117,78,46),(13,26,4,10))
+        rect(surface,(186,137,68),(8,35,14,3))
+        rect(surface,(224,173,91),(9,25,12,3))
+        rect(surface,(244,224,174),(12,16,6,9))
+        poly(surface,(251,179,79),[(15,8),(18,13),(16,16),(13,15)])
+        rect(surface,(255,230,150),(15,12,2,3))
+    elif kind=='weaving':
+        line(surface,(91,57,41),(3,20),(27,8),2)
+        poly(surface,(162,97,83),[(5,20),(25,10),(25,28),(5,38)])
+        for y in (24,32):
+            line(surface,(233,191,129),(5,y),(25,y-10),2)
+        poly(surface,(109,140,125),[(10,28),(15,20),(20,23),(15,31)])
+        for x in (6,10,14,18,22):
+            y=40-x//2
+            line(surface,(220,175,125),(x,y),(x,y+2))
     return surface
 
 class Scene:
@@ -356,7 +390,11 @@ class Scene:
             if item is None:continue
             px,py=self.iso(item['cell'],w)
             sprite=scale(decoration_art(kind),z*.7)
-            shadow(s,px,py,24*z,10*z)
+            if item.get('wall'):
+                px+=(-9 if item['cell'][0]==0 else 9)*z
+                py-=3*z
+            else:
+                shadow(s,px,py,24*z,10*z)
             s.blit(sprite,(round(px-sprite.get_width()/2),round(py-sprite.get_height())))
         # Rug spans the communal hearth and dining area.
         px,py=self.iso((2,2),w)
