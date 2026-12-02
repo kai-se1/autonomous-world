@@ -54,3 +54,4 @@ screenshots/sideview/*
 *.p12
 *.pfx
 !verification/graphics-round2/
+!verification/cabin-interior/
