@@ -17,6 +17,17 @@ DECORATIONS={
     'weaving':dict(name='壁掛け織物',wood=3,cell=(0,3),wall=True),
 }
 MAX_ROOM_COMFORT=80
+# Decorative anchors on the walkable shelves, ordered from west to east.
+# They sit between resource nodes and leave the cabin and bridge approaches clear.
+WINTER_FEATURES = (
+    (10.5, 'reeds'), (13.75, 'boulder'), (20.5, 'snag'), (25, 'pond'),
+    (34.5, 'drift'), (54, 'drift'), (55.75, 'boulder'),
+    (66.5, 'pond'), (68.625, 'reeds'), (84, 'drift'),
+    (86.25, 'boulder'), (89.5, 'snag'),
+    (110, 'drift'), (119, 'snag'), (124.5, 'pond'), (126.75, 'reeds'),
+    (139.5, 'boulder'), (155, 'drift'), (164, 'snag'), (174.5, 'pond'),
+    (176.75, 'reeds'), (184.75, 'boulder'),
+)
 NAMES=('ハル','アオ')
 LABELS={'wood':'木材','stone':'石材','food':'食料'}
 def clock_hour(tick):return (16+tick/100)%24

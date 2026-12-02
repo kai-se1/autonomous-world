@@ -2,8 +2,8 @@
 from functools import lru_cache
 import math
 import pygame
-from .sideworld import DECORATIONS
-from .landscape_art import earth_tile, ravine_water, shade, snow_bank, tree, tributary
+from .sideworld import DECORATIONS, WINTER_FEATURES
+from .landscape_art import earth_tile, ravine_water, shade, snow_bank, tree, tributary, winter_feature
 from .pixelart import person
 from .room_art import room_backdrop
 from .hearth_view import pet_art,sleeper
@@ -302,6 +302,7 @@ class Scene:
         light=round(daylight*12)
         def color(day,night):
             return mix(night,day,light/12)
+        ambient=color((255,255,255),(140,162,201))
         background_key=(self.x,light)
         if self.background_key!=background_key:
             self.draw_background(self.background,light,daylight)
@@ -355,6 +356,13 @@ class Scene:
                             rect(s, shade(stone, -12), (round(px) + dx, round(yy) + split, column, 1))
                 if not 93 <= x <= 105:
                     snow_bank(s, px, py, width, rise, z, snow, snow_edge, grass, x)
+            # Bake static features into the terrain layer behind residents and resources.
+            for x, kind in WINTER_FEATURES:
+                if left <= x < right:
+                    px, py = self.project(x, w.surface(x))
+                    sprite = scale(winter_feature(kind, snow, snow_edge, ambient), z)
+                    s.blit(sprite, (round(px - sprite.get_width() / 2),
+                                    round(py + 2*z) - sprite.get_height()))
             self.terrain_image=s;self.terrain_key=key;s=target
         s.blit(self.terrain_image,(0,0))
         ravine_water(s, self.project, w.surface(94), z, time, light / 12)
@@ -364,7 +372,6 @@ class Scene:
             if x%3==2:
                 rect(s,(89,65,49),(px,py-14*z,2*z,16*z))
             line(s,(161,124,77),(px,py-11*z),(px+16*z,py-11*z),max(1,round(z)))
-        ambient=color((255,255,255),(140,162,201))
         for x in range(left,right):
             if x%7==1 and not (65<=x<=81 or 90<=x<=108):
                 px,py=self.project(x,w.surface(x));spr=scale(tinted_sprite(tree((x // 7) % 8, round(2 * math.sin(time * 1.45 + x))),ambient),z*.8)
