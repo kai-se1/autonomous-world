@@ -55,3 +55,4 @@ screenshots/sideview/*
 *.pfx
 !verification/graphics-round2/
 !verification/cabin-interior/
+!verification/terrain/

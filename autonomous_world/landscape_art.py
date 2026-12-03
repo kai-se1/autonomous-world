@@ -51,6 +51,55 @@ def snow_bank(surface, x, y, width, rise, zoom, snow, ice, grass, seed):
                           [(wx - 2, tip + 1), (wx, top + 1), (wx + 1, tip)])
 
 
+@lru_cache(maxsize=65)
+def winter_feature(kind, snow, ice, ambient):
+    """Draw one feature at native pixel size, with its foot at the bottom."""
+    sizes = dict(pond=(56, 14), drift=(28, 12), boulder=(22, 19),
+                 snag=(23, 36), reeds=(12, 15))
+    art = pygame.Surface(sizes[kind], pygame.SRCALPHA)
+    polygon = pygame.draw.polygon
+    line = pygame.draw.line
+    ellipse = pygame.draw.ellipse
+    if kind == 'pond':
+        ellipse(art, ice, (0, 2, 56, 12))
+        ellipse(art, snow, (0, 0, 56, 12))
+        ellipse(art, mix(ice, (103, 179, 212), .38), (4, 2, 48, 8))
+        line(art, snow, (9, 5), (26, 4))
+        pygame.draw.lines(art, shade(ice, -17), False, [(41, 3), (34, 6), (37, 8)])
+        line(art, shade(ice, -17), (34, 6), (28, 7))
+        line(art, shade(snow, -13), (41, 7), (46, 7))
+    elif kind == 'drift':
+        polygon(art, ice, [(0, 10), (6, 7), (11, 2), (17, 0), (23, 3), (27, 10), (20, 11)])
+        polygon(art, snow, [(1, 9), (7, 6), (11, 2), (17, 0), (23, 3), (27, 8), (19, 6), (10, 8)])
+        line(art, shade(snow, -18), (10, 5), (17, 3))
+    elif kind == 'boulder':
+        polygon(art, (72, 83, 94), [(0, 17), (3, 8), (9, 1), (16, 3), (21, 12), (20, 18), (5, 18)])
+        polygon(art, (119, 132, 137), [(3, 8), (10, 6), (13, 12), (10, 17), (1, 16)])
+        line(art, (92, 103, 111), (14, 13), (19, 14))
+        art.fill(ambient, special_flags=pygame.BLEND_RGB_MULT)
+        polygon(art, snow, [(2, 9), (5, 4), (9, 0), (16, 2), (20, 8), (14, 6), (10, 8)])
+    elif kind == 'snag':
+        polygon(art, (87, 65, 57), [(6, 35), (10, 29), (10, 8), (12, 2), (15, 0),
+                                      (14, 28), (18, 34), (14, 35)])
+        pygame.draw.lines(art, (97, 74, 60), False, [(12, 25), (5, 18), (1, 10)], 2)
+        pygame.draw.lines(art, (97, 74, 60), False, [(13, 19), (20, 12), (21, 6)], 2)
+        line(art, (154, 118, 89), (12, 10), (11, 30))
+        art.fill(ambient, special_flags=pygame.BLEND_RGB_MULT)
+        line(art, snow, (12, 2), (14, 0))
+        line(art, snow, (16, 14), (20, 10))
+        line(art, snow, (7, 34), (11, 32))
+    elif kind == 'reeds':
+        tips = ((1, 6), (4, 1), (8, 4), (11, 0))
+        for x, y in tips:
+            line(art, (143, 113, 76), (6, 13), (x, y))
+            pygame.draw.rect(art, (108, 78, 61), (max(0, x - 1), y, 2, 4))
+        art.fill(ambient, special_flags=pygame.BLEND_RGB_MULT)
+        for x, y in tips:
+            art.set_at((x, y), snow)
+        line(art, ice, (3, 14), (9, 14))
+    return art
+
+
 @lru_cache(maxsize=64)
 def tree(kind, wind):
     rng = random.Random(kind)
