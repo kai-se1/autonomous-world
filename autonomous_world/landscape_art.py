@@ -166,39 +166,162 @@ def tributary(surface, offset, light):
         pygame.draw.polygon(surface, mix(night, day, light), banks[0] + banks[1][::-1])
 
 
-def ravine_water(surface, project, deck, zoom, time, light):
-    x, top = project(93.65, deck + .9)
-    left, bottom = project(93, 25)
-    right, _ = project(106, 25)
-    if right < 0 or left >= surface.get_width() or bottom < 0 or top >= surface.get_height():
+def _ravine_palette(light):
+    def color(day, night):
+        return mix(night, day, light)
+
+    deep = color((48, 99, 108), (24, 48, 73))
+    water = color((79, 149, 158), (43, 84, 117))
+    bright = color((152, 206, 204), (82, 136, 168))
+    foam = color((224, 244, 233), (152, 190, 214))
+    return deep, water, bright, foam
+
+
+def _fall_x(lane, fraction):
+    return 14 + 9 * fraction + 5 * fraction ** 3 + lane * (20 - 9 * fraction + 21 * fraction ** 4)
+
+
+@lru_cache(maxsize=16)
+def _ravine_sprite(drop, zoom, light):
+    left = math.ceil(42 * zoom)
+    top = math.ceil(24 * zoom)
+    surface = pygame.Surface((left + math.ceil(208 * zoom) + 1,
+                              top + math.ceil((drop + 34) * zoom) + 1))
+    surface.set_colorkey((255, 0, 255), pygame.RLEACCEL)
+    surface.fill((255, 0, 255))
+
+    def point(x, y):
+        return round(left + x * zoom), round(top + y * zoom)
+
+    def polygon(color, points):
+        pygame.draw.polygon(surface, color, [point(x, y) for x, y in points])
+
+    def line(color, points, width=1):
+        pygame.draw.lines(surface, color, False, [point(x, y) for x, y in points],
+                          max(1, round(width * zoom)))
+
+    deep, water, bright, foam = _ravine_palette(light)
+    rock = mix((36, 48, 65), (79, 91, 96), light)
+    ice = mix((58, 100, 135), (119, 179, 189), light)
+    snow = mix((126, 153, 184), (222, 235, 228), light)
+
+    polygon(rock, [(0, 0), (25, 7), (27, drop / 4), (35, drop * .46),
+                   (32, drop * .64), (45, drop - 9), (58, drop + 5),
+                   (10, drop + 13), (0, drop + 9)])
+    for height, reach in ((.18, 28), (.37, 35), (.63, 37), (.83, 45), (.96, 51)):
+        y = drop * height
+        polygon(shade(rock, -12), [(0, y - 6), (reach * .6, y - 3), (reach, y + 5),
+                                  (reach * .37, y + 13), (0, y + 9)])
+        line(shade(rock, 20), [(1, y - 7), (reach * .53, y - 3), (reach - 5, y + 3)])
+
+    # The tributary emerges between snow-covered stones and widens at the lip.
+    polygon(rock, [(-42, -9), (-31, -16), (-21, -12), (-10, -14), (4, -10),
+                   (17, -10), (39, -1), (33, 10), (14, 12), (-3, 2), (-28, -3)])
+    polygon(deep, [(-35, -9), (-20, -10), (-6, -6), (6, -8), (23, -6), (36, 0),
+                   (32, 11), (13, 10), (8, 3), (-5, -1), (-20, -4)])
+    polygon(water, [(-34, -8), (-20, -8), (-5, -4), (7, -6), (22, -4), (34, 1),
+                    (29, 8), (15, 8), (10, 1), (-5, -2), (-20, -5)])
+    line(bright, [(-29, -7), (-19, -7), (-4, -3), (8, -5), (20, -3), (28, 1)])
+    line(snow, [(-40, -10), (-31, -16), (-21, -12), (-13, -13), (-7, -11)], 2)
+    line(ice, [(-36, -5), (-26, -3), (-14, -2), (-7, 0)])
+
+    # The plunge pool spreads sideways and drains around the toe of the far bank.
+    polygon(deep, [(10, drop + 2), (30, drop - 5), (65, drop - 4),
+                   (100, drop + 2), (148, drop + 2), (191, drop + 8),
+                   (207, drop + 18), (207, drop + 34), (188, drop + 28),
+                   (152, drop + 19), (95, drop + 17), (39, drop + 20), (14, drop + 13)])
+    polygon(water, [(17, drop + 3), (37, drop - 2), (63, drop), (101, drop + 5),
+                    (150, drop + 5), (188, drop + 10), (207, drop + 21),
+                    (207, drop + 29), (183, drop + 21), (145, drop + 13),
+                    (94, drop + 13), (50, drop + 17), (25, drop + 13)])
+    polygon(rock, [(207, drop - 14), (199, drop - 8), (187, drop - 6),
+                   (179, drop + 1), (193, drop + 7), (207, drop + 18)])
+    line(snow, [(186, drop - 6), (197, drop - 9), (207, drop - 14)], 2)
+    line(ice, [(83, drop + 16), (105, drop + 15), (146, drop + 17), (166, drop + 22)], 2)
+    polygon(bright, [(24, drop + 1), (35, drop - 3), (51, drop - 3),
+                     (58, drop + 2), (73, drop + 4), (61, drop + 7),
+                     (48, drop + 6), (37, drop + 10), (21, drop + 6)])
+
+    # An unbroken curtain underlies the moving filaments and tapers mid-fall.
+    levels = (0, .22, .52, .78, 1)
+
+    def ribbon(color, start, end):
+        polygon(color, [(_fall_x(start, f), drop * f) for f in levels] +
+                [(_fall_x(end, f), drop * f) for f in reversed(levels)])
+
+    ribbon(deep, -.12, 1.12)
+    ribbon(water, 0, 1)
+    ribbon(bright, .12, .36)
+    ribbon(shade(water, -12), .56, .69)
+    ribbon(shade(water, 22), .78, .95)
+    line(foam, [(15, 0), (23, -1), (34, 0)])
+
+    # Overlapping ice on the shaded wall leaves the center in motion.
+    for x, y, length in ((2, 2, 33), (8, 4, 46), (14, 7, 24),
+                         (5, drop * .39, 25), (12, drop * .42, 32),
+                         (198, drop - 10, 16)):
+        polygon(ice, [(x - 4, y), (x + 5, y - 2), (x + 4, y + length * .35),
+                      (x + 1, y + length), (x - 1, y + length * .55)])
+        line(snow, [(x - 3, y), (x + 1, y - 1), (x + 1, y + length * .53)])
+
+    return surface, left, top
+
+
+@lru_cache(maxsize=2)
+def _ravine_frame(drop, zoom, light, frame):
+    sprite, left, top = _ravine_sprite(drop, zoom, light)
+    surface = sprite.copy()
+    surface.set_colorkey(sprite.get_colorkey(), pygame.RLEACCEL)
+    time = frame / 30
+
+    def point(x, y):
+        return round(left + x * zoom), round(top + y * zoom)
+
+    def line(color, points, width=1):
+        pygame.draw.lines(surface, color, False, [point(x, y) for x, y in points],
+                          max(1, round(width * zoom)))
+
+    _, _, bright, foam = _ravine_palette(light)
+    for i in range(28):
+        lane = ((i * 17) % 29 + 1) / 30
+        phase = (time * (.71 + i % 5 * .09) + i * .618) % 1
+        start = phase * (.40 + .60 * phase)
+        end = min(1, start + .025 + .08 * phase)
+        line(foam if i % 4 == 0 else bright,
+             [(_fall_x(lane, f), drop * f) for f in (start, end)], 1 + (i % 7 == 0))
+
+    # Turbulence stretches downstream while ballistic spray rises above contact.
+    for i in range(16):
+        age = (time * (.48 + i % 3 * .12) + i * .618) % 1
+        x = 35 + (i % 5 - 1) * 3 + age * (23 + i % 8 * 17)
+        y = drop + (i % 6 - 1) * 1.9 + age * 3
+        length = 3 + age * (5 + i % 4 * 3)
+        line(foam if age < .24 else bright,
+             [(x, y + 1), (x + length * .35, y), (x + length, y)])
+    for i in range(22):
+        age = (time * (1.1 + i % 5 * .19) + i * .618) % 1
+        x = 39 + (i % 7 - 3) * 3 + (i % 11 - 4) * 8 * age
+        y = drop - 4 * age * (1 - age) * (8 + i % 9 * 3) + age * 6
+        radius = (2.5 if i % 6 == 0 else 1.25) * (1 - .55 * age)
+        pygame.draw.circle(surface, foam if age < .6 else bright, point(x, y),
+                           max(1, round(radius * zoom)))
+    return surface, left, top
+
+
+def ravine_water(surface, project, deck, floor, zoom, time, light):
+    left, top = project(93, deck + .30)
+    right, bottom = project(106, floor)
+    if right <= 0 or left - 42 * zoom >= surface.get_width() or bottom + 36 * zoom < 0:
         return
-    water = mix((40, 76, 103), (76, 139, 150), light)
-    foam = mix((110, 150, 176), (211, 235, 225), light)
-    pygame.draw.rect(surface, shade(water, -20), (left, bottom - 2 * zoom, right - left, 9 * zoom))
-    pygame.draw.line(surface, foam, (left, bottom - 2 * zoom), (right, bottom - 2 * zoom))
-    if bottom <= top:
+    if top - 24 * zoom >= surface.get_height():
         return
-    pygame.draw.polygon(surface, water, [(x, top), (x + 11 * zoom, top),
-                        (x + 13 * zoom, bottom), (x - 3 * zoom, bottom)])
-    for i in range(5):
-        dx = (2 * i + 1) * zoom
-        pygame.draw.line(surface, shade(water, 24 - i * 7), (x + dx, top),
-                         (x + dx - zoom, bottom), max(1, round(zoom)))
-        for j in range(5):
-            y = top + ((j + i * .31) / 5 * (bottom - top) + time * (44 + i * 9) * zoom) % (bottom - top)
-            pygame.draw.line(surface, foam, (x + dx, y), (x + dx - zoom, min(bottom, y + (4 + i) * zoom)))
-    for i in range(5):
-        age = (time * 1.5 + i / 5) % 1
-        pygame.draw.circle(surface, mix(foam, water, age),
-                           (x + (i * 2 + age * 3) * zoom, top + age * 4 * zoom),
-                           max(1, round((1.6 - age) * zoom)))
-    for i in range(20):
-        age = (time * (1 + i % 3 * .16) + i / 20) % 1
-        dx = (i % 9 - 4) * (1 + age * 3)
-        y = bottom - math.sin(age * math.pi) * (4 + i % 5) * zoom
-        pygame.draw.circle(surface, mix(foam, water, age), (x + (5 + dx) * zoom, y),
-                           max(1, round(zoom * (1.9 - age))))
-    for i in range(12):
-        px = left + ((i * 29 + time * (5 + i % 3)) * zoom) % (right - left)
-        y = bottom + (i % 4 + 1) * zoom
-        pygame.draw.line(surface, shade(water, 30), (px, y), (min(right, px + 6 * zoom), y))
+
+    # Local x is measured from the west wall in art pixels. Vertical fractions
+    # keep the cliff and the falling water attached to the deck and ravine floor.
+    drop = (floor - deck - .30) * 16 - 7
+
+    if drop <= 0:
+        return
+    # Match the normal 30 FPS loop and reuse the same frame on faster displays.
+    sprite, offset_x, offset_y = _ravine_frame(drop, zoom, light, int(time * 30))
+    surface.blit(sprite, (round(left) - offset_x, round(top) - offset_y))

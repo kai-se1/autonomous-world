@@ -496,7 +496,7 @@ class Scene:
                                     round(py + 2*z) - sprite.get_height()))
             self.terrain_image=s;self.terrain_key=key;s=target
         s.blit(self.terrain_image,(0,0))
-        ravine_water(s, self.project, w.surface(94), z, time, light / 12)
+        ravine_water(s, self.project, w.surface(94), w.ground(99), z, time, light / 12)
         for x in range(max(92,left),min(108,right)):
             px,py=self.project(x,w.surface(x))
             rect(s,(102,71,49),(px,py,17*z,5*z));rect(s,(188,147,87),(px,py,15*z,2*z))

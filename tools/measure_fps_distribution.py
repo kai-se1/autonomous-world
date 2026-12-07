@@ -20,7 +20,10 @@ from autonomous_world.sideworld import DECORATIONS, SideWorld
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--interior", action="store_true", help="Measure the furnished night interior without an FPS cap.")
+    scenes = parser.add_mutually_exclusive_group()
+    scenes.add_argument("--interior", action="store_true", help="Measure the furnished night interior without an FPS cap.")
+    scenes.add_argument("--waterfall", action="store_true", help="Measure the outdoor ravine without an FPS cap.")
+    parser.add_argument("--fps-cap", type=int, help="Override the frame cap (0 disables the cap).")
     parser.add_argument("--output", type=Path, default=Path("verification/fps-distribution.json"))
     args = parser.parse_args()
     if any(os.environ.get(name) != "dummy" for name in ("SDL_VIDEODRIVER", "SDL_AUDIODRIVER")):
@@ -34,11 +37,17 @@ def main():
     seed = 42
     duration_seconds = 15
     warmup_seconds = 2
-    fps_cap = 0 if args.interior else 30
+    fps_cap = 0 if args.interior or args.waterfall else 30
+    if args.fps_cap is not None:
+        if args.fps_cap < 0:
+            parser.error("--fps-cap must be nonnegative")
+        fps_cap = args.fps_cap
     threshold_ms = 33.4
     world = SideWorld(seed)
     app = SideApp(world)
     try:
+        if args.waterfall:
+            app.scene.x, app.scene.y = 99, 21
         if args.interior:
             world.tick = 700
             world.decorations = list(DECORATIONS)
@@ -56,7 +65,8 @@ def main():
             "audio_driver": os.environ["SDL_AUDIODRIVER"],
             "audio_mixer_initialized": pygame.mixer.get_init() is not None,
             "resolution": app.screen.get_size(),
-            "scene": "furnished night interior" if args.interior else "outdoor",
+            "scene": ("furnished night interior" if args.interior
+                      else "outdoor waterfall" if args.waterfall else "outdoor"),
             "camera_center": [app.scene.x, app.scene.y],
             "residents": len(world.agents),
             "zoom": app.scene.zoom,
