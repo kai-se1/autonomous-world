@@ -1,6 +1,7 @@
 """Playable side-view observer. Run with python -m autonomous_world.sideview."""
 import argparse,json,math,time
 from pathlib import Path
+from .resident_skins import ResidentSkins
 from .sideworld import SideWorld,NAMES,LABELS,DECORATIONS,MAX_ROOM_COMFORT
 INK=(52,48,49)
 CREAM=(248,237,205)
@@ -66,7 +67,7 @@ class SideAudio:
     def close(self):self.manager.close()
 
 class SideApp:
-    def __init__(self,world=None,savefile='sideview-save.json',audio=True):
+    def __init__(self,world=None,savefile='sideview-save.json',audio=True,resident_skins=None):
         global pygame,Scene,rect
         import pygame
         from .sideart import Scene,rect
@@ -74,7 +75,7 @@ class SideApp:
         pygame.display.set_caption('Autonomous World — こもれびの谷 / 横視点の暮らし')
         self.canvas=pygame.Surface((640,400));self.world=world or SideWorld()
         self.fonts={n:pygame.font.SysFont('meiryo,yugothic,msgothic,noto sans cjk jp',n) for n in (9,10,11,12,14,18)}
-        self.scene=Scene();self.selected=0;self.follow=False;self.follow_question=False;self.asked=None
+        self.scene=Scene(resident_skins);self.selected=0;self.follow=False;self.follow_question=False;self.asked=None
         self.furniture_panel=False
         self.panel=False;self.history_panel=False;self.sound_panel=False;self.paused=False;self.speed=1;self.running=True
         self.previous_places={};self.controls={};self.mouse=(0,0);self.drag=None;self.anim=0.;self.accumulator=0.;self.fps=0
@@ -264,6 +265,7 @@ def main():
     p.add_argument('--load');p.add_argument('--save',default='sideview-save.json');p.add_argument('--seed',type=int,default=42)
     p.add_argument('--demo',action='store_true');p.add_argument('--headless',action='store_true');p.add_argument('--ticks',type=int,default=20000)
     p.add_argument('--smoke-frames',type=int,default=0);p.add_argument('--screenshot');p.add_argument('--no-audio',action='store_true')
+    p.add_argument('--resident-skins', type=Path, metavar='DIR', help='住民スキンのフォルダー')
     args=p.parse_args()
     if args.ticks<0:p.error('--ticks は0以上を指定してください')
     try:w=SideWorld.load(args.load) if args.load else SideWorld(args.seed)
@@ -274,7 +276,11 @@ def main():
             w.step()
     if args.headless:
         w.step(args.ticks);w.save(args.save);print(json.dumps(w.metrics,ensure_ascii=False));return
-    app=SideApp(w,args.save,not args.no_audio);clock=pygame.time.Clock();frames=0
+    try:
+        resident_skins = ResidentSkins.load(args.resident_skins) if args.resident_skins else None
+    except ValueError as error:
+        p.error(str(error))
+    app=SideApp(w,args.save,not args.no_audio,resident_skins);clock=pygame.time.Clock();frames=0
     try:
         while app.running:
             dt=clock.tick(30)/1000

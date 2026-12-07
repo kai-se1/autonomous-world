@@ -372,7 +372,8 @@ def room_hearth(z, lit, frame):
 
 
 class Scene:
-    def __init__(self):
+    def __init__(self, resident_skins=None):
+        self.resident_skins = resident_skins
         self.x=79.;self.y=14.;self.zoom=1.25;self.room=False;self.outdoor=None
         self.hits={};self.house_hit=None;self.hover=None
         self.background = pygame.Surface((640, 400))
@@ -578,12 +579,14 @@ class Scene:
         frame=int(app.anim*(5 if kind in ('move','gather','build','cook','eat') else 1))%4
         expression='hungry' if a.needs['hunger']>65 else 'sleepy' if a.needs['fatigue']>65 else 'happy'
         blink = (app.anim + a.id*1.7) % 4.3 >= 4.15
-        if kind == 'sleep':
-            source = sleeper(a.id, frame%2)
-        elif kind == 'eat':
-            source = meal_sprite(a.id, 'room_meal', 'down', frame)
-        else:
-            source = person(a.id, kind, direction, frame, expression, blink)
+        source = self.resident_skins.frame(a.id, kind, direction, frame) if self.resident_skins else None
+        if source is None:
+            if kind == 'sleep':
+                source = sleeper(a.id, frame%2)
+            elif kind == 'eat':
+                source = meal_sprite(a.id, 'room_meal', 'down', frame)
+            else:
+                source = person(a.id, kind, direction, frame, expression, blink)
         spr=scale(source,z*.5);hit=pygame.Rect(round(foot[0]-spr.get_width()/2),round(foot[1]-spr.get_height()),*spr.get_size())
         if kind == 'eat':
             # Lift the seated pose to the chair cushion while keeping the floor shadow in place.
