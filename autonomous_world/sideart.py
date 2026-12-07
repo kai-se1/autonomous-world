@@ -8,6 +8,7 @@ from .pixelart import person
 from .room_art import room_backdrop
 from .hearth_view import pet_art,sleeper
 from .cabin_view import resident as meal_sprite
+from .valley_atmosphere import ridge_surface, window_light
 from .side_lighting import (chimney_smoke, mix, shadow, sky_image,
                             tinted_sprite, warm_light, winter_particles)
 
@@ -44,6 +45,13 @@ def house_art(expanded,night,frame=0):
     for y in range(16,45,6):
         inset=(45-y)*.72;line(s,(124,137,99),(inset+4,y),(w+14-inset,y),3)
         for x in range(28,w,19):rect(s,(73,88,74),(x+(y%3)*2,y+2,9,1))
+    # A broken snow cap follows the pitch instead of floating above the roof.
+    poly(s,(114,145,150),[(11,37),(29,12),(w-8,12),(w+7,32),(w-1,31),
+                           (w-11,23),(w-31,22),(w-40,19),(39,20),(27,23),(17,37)])
+    poly(s,(203,223,218),[(16,34),(29,11),(w-8,11),(w+5,29),(w-1,28),
+                           (w-13,20),(w-29,18),(w-40,16),(35,17),(26,20)])
+    for x,y,length in ((26,22,5),(w-19,20,4),(w-7,25,6)):
+        line(s,(232,240,231),(x,y),(x+length,y))
     rect(s,(90,82,70),(w-28,0,11,27));rect(s,(154,142,114),(w-30,0,15,4))
     rect(s,(63,48,42),(51,59,23,35));rect(s,(119,82,51),(54,61,17,31))
     rect(s,(190,158,89),(67,77,2,2))
@@ -409,14 +417,8 @@ class Scene:
             def ridge(x):
                 wx=x+offset
                 return base+math.sin(wx*.012+layer)*amp+math.sin(wx*.033)*amp*.32
-            points=[(0,400)]
-            for x in range(-20,661,12):
-                points.append((x,ridge(x)))
-            points.append((660,400))
             c=color(day,night)
-            poly(s,c,points)
-            pygame.draw.lines(s,mix(c,(197,211,211),.20),False,
-                              [(x,round(y)) for x,y in points[1:-1]])
+            ridge_surface(s,ridge,offset,layer,c,daylight)
             if layer:
                 spacing=22+layer*8
                 trees=mix(c,(23,44,54),.28)
@@ -676,6 +678,12 @@ class Scene:
         for i in range(1, 19):
             cx, cy = px + (-54 + i * 3.7) * z, py + (27 + i * 1.85) * z
             line(s, (218, 169, 114), (cx, cy), (cx - 2*z, cy + z))
+
+        # Lighting is part of the cached floor plate, so it never covers actors,
+        # props or the UI and does not add per-frame work.
+        window_light(s, floor_point, 2, w.night())
+        if 'bookshelf' not in w.decorations:
+            window_light(s, floor_point, 5, w.night())
 
         for kind in w.decorations:
             item=DECORATIONS.get(kind)
