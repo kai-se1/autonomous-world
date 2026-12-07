@@ -1,7 +1,6 @@
 """Playable side-view observer. Run with python -m autonomous_world.sideview."""
 import argparse,json,math,time
 from pathlib import Path
-from .resident_skins import ResidentSkins
 from .sideworld import SideWorld,NAMES,LABELS,DECORATIONS,MAX_ROOM_COMFORT
 INK=(52,48,49)
 CREAM=(248,237,205)
@@ -276,10 +275,13 @@ def main():
             w.step()
     if args.headless:
         w.step(args.ticks);w.save(args.save);print(json.dumps(w.metrics,ensure_ascii=False));return
-    try:
-        resident_skins = ResidentSkins.load(args.resident_skins) if args.resident_skins else None
-    except ValueError as error:
-        p.error(str(error))
+    resident_skins = None
+    if args.resident_skins:
+        from .resident_skins import ResidentSkins
+        try:
+            resident_skins = ResidentSkins.load(args.resident_skins)
+        except ValueError as error:
+            p.error(str(error))
     app=SideApp(w,args.save,not args.no_audio,resident_skins);clock=pygame.time.Clock();frames=0
     try:
         while app.running:
