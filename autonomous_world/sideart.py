@@ -66,56 +66,118 @@ def house_art(expanded,night,frame=0):
 def decoration_art(kind):
     surface=pygame.Surface((30,40),pygame.SRCALPHA)
     if kind=='bookshelf':
-        rect(surface,(93,61,43),(3,4,24,33))
-        rect(surface,(178,129,77),(5,6,20,29))
-        for y in (14,23,32):
-            line(surface,(91,60,43),(5,y),(25,y),2)
-        for i,color in enumerate(((135,74,61),(91,125,104),(213,175,94),(112,107,151))):
-            rect(surface,color,(6+i*5,7,4,7))
-            rect(surface,color,(6+i*5,16,4,6))
+        rect(surface,(104,69,47),(3,4,24,33))
+        rect(surface,(65,47,39),(6,6,18,27))
+        for y, books in (
+            (14, ((7,6,3,(144,79,63)), (10,7,4,(100,130,111)), (15,5,3,(184,149,91)))),
+            (23, ((8,5,5,(126,118,151)), (14,7,3,(143,89,65)), (17,6,4,(85,117,126)))),
+            (32, ((7,4,7,(112,122,83)), (16,7,4,(176,128,87)))),
+        ):
+            for x,height,width,color in books:
+                rect(surface,color,(x,y-height,width,height))
+                line(surface,shade(color,32),(x,y-height+1),(x+width-2,y-height+1))
+                rect(surface,shade(color,-25),(x+width-1,y-height,1,height))
+            rect(surface,(145,95,61),(5,y,20,2))
+            line(surface,(184,133,82),(5,y),(24,y))
+        line(surface,(174,117,72),(4,6),(4,34))
+        line(surface,(135,88,56),(25,8),(25,33))
+        rect(surface,(151,100,62),(3,34,24,2))
     elif kind=='lamp':
-        rect(surface,(81,61,44),(13,17,4,19))
-        rect(surface,(124,89,55),(8,35,14,3))
-        poly(surface,(245,194,99),[(7,7),(23,7),(27,18),(3,18)])
-        line(surface,(255,226,156),(8,9),(22,9),2)
+        pygame.draw.ellipse(surface,(79,65,48),(7,33,16,5))
+        pygame.draw.ellipse(surface,(155,120,66),(8,33,14,3))
+        rect(surface,(96,74,49),(13,17,4,17))
+        line(surface,(198,155,83),(14,19),(14,33))
+        poly(surface,(115,85,57),[(7,6),(23,6),(28,18),(26,20),(4,20),(2,18)])
+        poly(surface,(217,172,104),[(8,7),(22,7),(26,17),(4,17)])
+        poly(surface,(243,204,137),[(10,7),(15,7),(16,17),(7,17)])
+        poly(surface,(177,131,79),[(19,7),(22,7),(26,17),(22,17)])
+        line(surface,(250,216,151),(5,18),(25,18))
+        rect(surface,(162,124,72),(14,4,3,2))
     elif kind=='plant':
-        rect(surface,(149,90,61),(9,28,12,9))
-        poly(surface,(79,128,85),[(15,28),(4,18),(9,10),(14,18),(18,6),(25,13),(19,25)])
-        line(surface,(137,170,102),(15,28),(17,12),2)
+        poly(surface,(152,84,58),[(7,28),(23,28),(20,37),(10,37)])
+        poly(surface,(186,111,76),[(9,29),(15,29),(16,36),(11,36)])
+        pygame.draw.ellipse(surface,(205,133,91),(6,25,18,6))
+        pygame.draw.ellipse(surface,(75,53,41),(8,26,14,3))
+        for tip,leaf,color in (
+            ((5,15), [(2,12),(9,12),(13,17),(12,21),(6,19)], (88,123,74)),
+            ((17,7), [(16,4),(21,7),(21,12),(16,17),(13,12)], (83,128,83)),
+            ((25,16), [(28,13),(27,19),(23,23),(18,22),(21,17)], (105,143,86)),
+            ((9,23), [(4,20),(10,20),(15,25),(11,26)], (65,104,76)),
+        ):
+            poly(surface,color,leaf)
+            line(surface,shade(color,27),(15,27),tip)
     elif kind=='painting':
-        rect(surface,(76,49,37),(3,17,24,18))
-        rect(surface,(208,166,102),(4,18,22,16))
-        rect(surface,(153,189,188),(7,21,16,10))
-        rect(surface,(246,216,137),(17,22,3,3))
-        poly(surface,(78,108,88),[(7,31),(12,23),(17,29),(20,26),(23,31)])
+        rect(surface,(76,51,37),(1,13,28,23))
+        rect(surface,(160,107,66),(2,14,26,21))
+        line(surface,(210,157,98),(2,14),(27,14))
+        line(surface,(199,142,86),(2,14),(2,33))
+        line(surface,(114,72,48),(3,34),(27,34))
+        rect(surface,(218,174,111),(4,16,22,17))
+        rect(surface,(91,64,49),(5,17,20,15))
+        rect(surface,(148,181,190),(6,18,18,13))
+        line(surface,(218,214,186),(8,20),(14,20))
+        rect(surface,(239,210,148),(20,20,2,2))
+        poly(surface,(112,139,151),[(6,27),(12,21),(17,26),(20,24),(23,27),(23,30),(6,30)])
+        poly(surface,(218,224,208),[(9,24),(12,21),(15,24),(12,23)])
+        poly(surface,(83,119,102),[(6,26),(10,25),(16,28),(23,25),(23,30),(6,30)])
+        poly(surface,(157,185,178),[(17,27),(19,27),(17,29),(19,30),(9,30),(14,29)])
+        for x,y in ((7,26),(9,27),(21,26),(23,25)):
+            poly(surface,(57,90,74),[(x,y),(x-1,y+3),(min(23,x+1),y+3)])
     elif kind=='clock':
         poly(surface,(86,54,42),[(5,36),(5,20),(10,14),(20,14),(25,20),(25,36)])
-        pygame.draw.ellipse(surface,(237,207,147),(8,18,14,13))
-        line(surface,INK,(15,20),(15,24))
-        line(surface,INK,(15,24),(19,25))
+        poly(surface,(153,99,61),[(7,35),(7,21),(11,16),(19,16),(23,21),(23,35)])
+        pygame.draw.ellipse(surface,(199,153,88),(7,17,16,15))
+        pygame.draw.ellipse(surface,(227,213,177),(9,19,12,11))
+        for x,y in ((15,19),(10,24),(19,24),(15,28)):
+            rect(surface,(112,98,80),(x,y,1,1))
+        line(surface,(255,241,209),(10,22),(12,20))
+        line(surface,INK,(15,21),(15,24))
+        line(surface,INK,(15,24),(18,26))
+        line(surface,(187,123,71),(8,32),(8,34))
         rect(surface,(161,104,65),(3,35,24,3))
     elif kind=='chest':
         poly(surface,(109,67,47),[(2,24),(13,29),(28,22),(28,30),(13,38),(2,32)])
         poly(surface,(193,135,76),[(2,24),(17,16),(28,22),(13,30)])
         line(surface,(223,173,96),(3,24),(13,29))
         line(surface,(73,51,39),(13,30),(13,37))
-        rect(surface,(229,191,111),(18,29,4,3))
+        line(surface,(149,94,55),(6,23),(17,28))
+        line(surface,(159,101,59),(11,20),(22,25))
+        line(surface,(76,54,42),(3,27),(13,32))
+        line(surface,(76,54,42),(13,32),(27,24))
+        line(surface,(146,91,55),(15,35),(26,29))
+        for x,y in ((4,25),(25,23)):
+            rect(surface,(91,89,76),(x,y,2,6))
+            rect(surface,(169,158,121),(x,y+3,1,1))
+        rect(surface,(206,161,91),(18,28,4,4))
+        rect(surface,(85,65,47),(19,29,1,2))
     elif kind=='candle':
         rect(surface,(117,78,46),(13,26,4,10))
         rect(surface,(186,137,68),(8,35,14,3))
         rect(surface,(224,173,91),(9,25,12,3))
         rect(surface,(244,224,174),(12,16,6,9))
+        line(surface,(237,188,111),(10,25),(19,25))
+        line(surface,(232,183,98),(14,28),(14,34))
+        line(surface,(217,179,111),(9,35),(19,35))
+        rect(surface,(205,177,132),(16,18,2,7))
+        rect(surface,(255,242,200),(12,17,1,5))
+        rect(surface,(72,55,45),(15,15,1,2))
         poly(surface,(251,179,79),[(15,8),(18,13),(16,16),(13,15)])
         rect(surface,(255,230,150),(15,12,2,3))
     elif kind=='weaving':
         line(surface,(91,57,41),(3,20),(27,8),2)
         poly(surface,(162,97,83),[(5,20),(25,10),(25,28),(5,38)])
-        for y in (24,32):
-            line(surface,(233,191,129),(5,y),(25,y-10),2)
-        poly(surface,(109,140,125),[(10,28),(15,20),(20,23),(15,31)])
-        for x in (6,10,14,18,22):
-            y=40-x//2
-            line(surface,(220,175,125),(x,y),(x,y+2))
+        for y in (22,34):
+            line(surface,(219,175,117),(5,y),(25,y-10),2)
+        for x in (9,15,21):
+            y=29-x//2
+            poly(surface,(101,128,116),[(x-3,y+4),(x,y-1),(x+3,y+1),(x,y+7)])
+            rect(surface,(227,191,139),(x,y+3,1,1))
+        for x in range(6,26,2):
+            top=20-(x-5)//2
+            for y in range(top+4,top+16,3):
+                rect(surface,(185,119,96),(x,y,1,1))
+            y=38-(x-5)//2
+            line(surface,(220,175,125),(x,y),(x,y+1+x%3))
     return surface
 
 @lru_cache(maxsize=4)
@@ -145,10 +207,13 @@ def room_bookshelf():
     sprite = pygame.Surface((40, 63), pygame.SRCALPHA)
     # The front follows the back wall. The exposed end runs along the other floor axis.
     poly(sprite, (115, 77, 51), [(30,29),(37,26),(37,58),(30,62)])
+    for x,y in ((32,32),(35,30),(34,43)):
+        line(sprite, (137,94,62), (x,y), (x,y+14))
     for x in range(3, 27):
         sprite.blit(front.subsurface((x, 4, 1, 33)), (x+4, 18+(x-3)//2))
     # Draw the top above the shelving so its edge follows the front.
     poly(sprite, (173, 125, 78), [(7,18),(30,30),(37,27),(14,15)])
+    line(sprite, (152,102,64), (16,19), (32,27))
     line(sprite, (206, 156, 101), (7,18), (30,30))
     return sprite
 
@@ -160,7 +225,10 @@ def draw_room_chair(s, x, y, z, dining):
     feet = [(-4,-4),(4,-4),(-4,4),(4,4)]
     for u, v in feet:
         shadow(s, *point(u,v), 7*z, 4*z)
-        line(s, (90, 59, 43), point(u,v), point(u,v,8), max(1, round(2*z)))
+        poly(s, (96, 63, 44), [point(u-.5,v), point(u+.7,v),
+                              point(u+1,v,8), point(u-1,v,8)])
+        line(s, (154, 104, 64), point(u-.4,v,1), point(u-.7,v,7))
+    line(s, (113,76,48), point(-4,4,3), point(4,4,3))
 
     def backrest():
         # The dining chairs face -v, and the hearth chairs face -u.
@@ -169,16 +237,79 @@ def draw_room_chair(s, x, y, z, dining):
 
         for u in (-4, 4):
             line(s, (103, 66, 44), back_point(u,7), back_point(u,17), max(1, round(2*z)))
+        for u in (-2, 0, 2):
+            line(s, (140,91,55), back_point(u,8), back_point(u,14))
         poly(s, (156, 104, 63), [back_point(-5,17), back_point(5,17),
                                  back_point(5,13), back_point(-5,13)])
         line(s, (209, 153, 96), back_point(-5,17), back_point(5,17))
+        line(s, (125, 81, 51), back_point(-3,14), back_point(3,14))
 
     for a, b in ((-5,5), (5,-5)):
         poly(s, (113, 76, 49), [point(a,5,8), point(5,b,8),
                                point(5,b,6), point(a,5,6)])
     poly(s, (133, 143, 97), [point(u,v,8) for u,v in ((-5,-5),(5,-5),(5,5),(-5,5))])
     line(s, (180, 182, 120), point(-4,4,8), point(4,4,8))
+    for v in (-2, 0, 2):
+        line(s, (151,155,107), point(-3,v,8), point(3,v,8))
     backrest()
+
+
+@lru_cache(maxsize=8)
+def room_table(corners, z):
+    left = math.floor(min(x for x,y in corners)-8*z)
+    upper = math.floor(min(y for x,y in corners)-27*z)
+    width = math.ceil(max(x for x,y in corners)+8*z)-left
+    height = math.ceil(max(y for x,y in corners)+5*z)-upper
+    sprite = pygame.Surface((width,height), pygame.SRCALPHA)
+    origin_x,origin_y = corners[0]
+
+    def point(u, v, h=0):
+        return origin_x-left+(u-v)*18*z, origin_y-upper+((u+v)*9-h)*z
+
+    feet = ((.20,.16),(1.80,.16),(.20,.84),(1.80,.84))
+    for u,v in feet:
+        shadow(sprite,*point(u,v),10*z,5*z)
+    for u,v in feet:
+        poly(sprite,(84,55,39),[point(u-.05,v),point(u+.055,v),
+                               point(u+.095,v,15),point(u-.095,v,15)])
+        poly(sprite,(138,91,55),[point(u-.05,v),point(u-.005,v,1),
+                                 point(u+.025,v,14),point(u-.095,v,15)])
+        line(sprite,(167,112,65),point(u-.045,v,3),point(u-.07,v,12))
+    poly(sprite,(107,67,44),[point(.15,.84,15),point(1.85,.84,15),
+                             point(1.85,.84,10),point(.15,.84,10)])
+    line(sprite,(143,93,57),point(.19,.84,11),point(1.81,.84,11))
+
+    for a,b,color in (((0,1),(2,1),(133,83,51)),((2,1),(2,0),(156,104,64))):
+        poly(sprite,color,[point(*a,17),point(*b,17),point(*b,13),point(*a,13)])
+        line(sprite,shade(color,-35),point(*a,13),point(*b,13))
+        line(sprite,shade(color,16),point(*a,15),point(*b,15))
+    colors = ((183,127,79),(201,148,92),(191,136,84),(206,153,97))
+    for i,color in enumerate(colors):
+        v = i/4
+        poly(sprite,color,[point(0,v,17),point(2,v,17),
+                           point(2,v+.25,17),point(0,v+.25,17)])
+        line(sprite,shade(color,-26),point(0,v,17),point(2,v,17))
+        for u,d,length,delta in ((.09,.06,.52,17),(.77,.18,.60,-15),(1.45,.11,.41,16)):
+            start = u+(i%2)*.10
+            line(sprite,shade(color,delta),point(start,v+d,17),point(start+length,v+d,17))
+        u = .42+i*.34
+        line(sprite,shade(color,-22),point(u-.14,v+.13,17),point(u,v+.10,17))
+        line(sprite,shade(color,-22),point(u,v+.10,17),point(u+.16,v+.13,17))
+    line(sprite,(229,180,116),point(0,1,17),point(2,1,17))
+    line(sprite,(212,160,101),point(2,1,17),point(2,0,17))
+
+    # Folded linen and a glazed jug share the same plane as the place settings.
+    poly(sprite,(183,171,142),[point(.11,.22,17),point(.37,.22,17),
+                               point(.37,.48,17),point(.11,.48,17)])
+    line(sprite,(224,209,175),point(.13,.42,17),point(.35,.42,17))
+    x,y = point(1.08,.31,17)
+    pygame.draw.ellipse(sprite,(130,86,52),(round(x-4*z),round(y-1*z),round(9*z),round(3*z)))
+    pygame.draw.ellipse(sprite,(71,91,83),(round(x),round(y-6*z),round(5*z),round(5*z)),1)
+    pygame.draw.ellipse(sprite,(86,123,111),(round(x-3*z),round(y-7*z),round(6*z),round(9*z)))
+    rect(sprite,(118,151,132),(x-2*z,y-6*z,z,4*z))
+    pygame.draw.ellipse(sprite,(59,79,73),(round(x-2*z),round(y-8*z),round(4*z),round(3*z)))
+    line(sprite,(172,189,150),(x-z,y-7*z),(x+z,y-7*z))
+    return sprite, (left,upper)
 
 
 @lru_cache(maxsize=24)
@@ -591,14 +722,27 @@ class Scene:
         hearth, origin = room_hearth(z, w.fire['lit'], int(app.anim*4)%2 if w.fire['lit'] else 0)
         s.blit(hearth, (round(px)-origin[0], round(py)-origin[1]))
         for i in range(2):
-            cell=(1+i,4);bx,by=block(cell,((138,157,113),(113,153,157))[i],5)
             blanket = ((138,157,113),(113,153,157))[i]
+            bx,by=block((1+i,4),blanket,5)
+            def bed_point(x, y):
+                return bx+x*z, by+y*z
+
+            poly(s,shade(blanket,-24),[bed_point(-11,-4),bed_point(0,2),
+                                       bed_point(0,6),bed_point(-11,0)])
             for offset in (-5, 0, 5):
-                line(s, shade(blanket, 29), (bx+offset*z, by+(offset*.5-1)*z),
-                     (bx+(offset+6)*z, by+(offset*.5-4)*z))
+                line(s, shade(blanket, 21), bed_point(offset,offset*.5-1),
+                     bed_point(offset+6,offset*.5-4))
+                line(s, shade(blanket,-14), bed_point(offset,offset*.5),
+                     bed_point(offset+5,offset*.5-2.5))
             line(s, (96, 70, 51), (bx-12*z, by+z), (bx, by+7*z), 2)
             line(s, (145, 98, 61), (bx, by+7*z), (bx+13*z, by), 2)
-            poly(s,(244,222,180),[(bx-9*z,by-9*z),(bx,by-14*z),(bx+8*z,by-10*z),(bx,by-5*z)])
+            for x,y in ((-11,1),(0,7),(12,1)):
+                line(s,(101,68,48),bed_point(x,y),bed_point(x,y+3),max(1,round(2*z)))
+            poly(s,(177,161,135),[bed_point(-9,-8),bed_point(0,-13),
+                                 bed_point(8,-9),bed_point(0,-4)])
+            poly(s,(232,219,188),[bed_point(-8,-9),bed_point(0,-13),
+                                 bed_point(7,-10),bed_point(0,-6)])
+            line(s,(249,234,205),bed_point(-6,-9),bed_point(0,-12))
         px,py=block((6,1),(152,144,113),18)
         pygame.draw.ellipse(s,(58,67,62),(round(px-10*z),round(py-24*z),round(20*z),round(11*z)))
         pygame.draw.ellipse(s,(172,111,68),(round(px-7*z),round(py-22*z),round(14*z),round(5*z)))
@@ -606,11 +750,25 @@ class Scene:
             for i in range(2):
                 rect(s,(213,209,179),(px+(i*5-3)*z,py-(27+(app.anim*6+i*7)%10)*z,2*z,3*z))
         bx,by=block((6,5),(145,105,66),12)
-        for yy in (-8,-3):
-            line(s,(91,63,45),(bx,by+yy*z),(bx+12*z,by+(yy-6)*z))
-            rect(s,(221,186,102),(bx+5*z,by+(yy-4)*z,2*z,z))
-        line(s,(203,164,103),(bx-11*z,by-12*z),(bx,by-7*z))
-        rect(s,(104,82,59),(bx-4*z,by-19*z,6*z,3*z))
+        def chest_point(x,y):
+            return bx+x*z, by+y*z
+
+        poly(s,(166,119,73),[chest_point(0,-20),chest_point(15,-12.5),
+                             chest_point(0,-5),chest_point(-15,-12.5)])
+        for x,y in ((-10,-14),(-5,-16.5),(0,-19)):
+            line(s,(129,85,54),chest_point(x,y),chest_point(x+13,y+6.5))
+            line(s,(188,139,86),chest_point(x+2,y),chest_point(x+11,y+4.5))
+        for side,color in ((-1,(107,72,48)),(1,(128,89,56))):
+            poly(s,color,[chest_point(15*side,-12.5), chest_point(0,-5),
+                          chest_point(0,-2), chest_point(15*side,-9.5)])
+            line(s,(195,146,90),chest_point(15*side,-12.5),chest_point(0,-5))
+            line(s,(91,62,44),chest_point(13*side,-4),chest_point(side,2))
+            line(s,(139,96,61),chest_point(12*side,-2),chest_point(4*side,2))
+            line(s,(86,77,61),chest_point(12*side,-10),chest_point(12*side,-1),2)
+            rect(s,(168,141,94),(*chest_point(12*side,-6),z,z))
+        poly(s,(204,160,90),[chest_point(5,-7),chest_point(8,-8.5),
+                             chest_point(8,-4.5),chest_point(5,-3)])
+        rect(s,(76,57,43),(*chest_point(6,-6),z,z))
         if w.furniture['complete']:
             bx,by=block((8,2),(168,125,72),23)
             for yy in (-16,-9,-2):
@@ -680,35 +838,18 @@ class Scene:
         app.text('室内：'+names,14,65,10,CREAM)
 
     def draw_room_table(self,s,w,corners,z):
-        # Inset the legs on the same floor axes as the plank top.
-        for u,v in ((2.75,1.76),(4.35,1.76),(2.75,2.44),(4.35,2.44)):
-            x,y=self.iso((u,v),w)
-            y += 9*z
-            shadow(s,x,y,10*z,5*z)
-            line(s,(78,51,37),(x,y-15*z),(x,y),max(1,round(4*z)))
-            line(s,(153,101,59),(x,y-14*z),(x,y-z),max(1,round(z)))
-        top=[(x,y-17*z) for x,y in corners]
-        bottom=[(x,y-12*z) for x,y in corners]
-        for i,j,color in ((3,2,(127,79,49)),(2,1,(153,104,63))):
-            poly(s,color,[top[i],top[j],bottom[j],bottom[i]])
-            line(s, (93,60,43), bottom[i], bottom[j])
-        for i, (v1,v2) in enumerate(((1.6,1.85),(1.85,2.1),(2.1,2.35),(2.35,2.6))):
-            plank = [(x,y-8*z) for x,y in
-                     (self.iso(cell,w) for cell in ((2.55,v1),(4.55,v1),(4.55,v2),(2.55,v2)))]
-            color = ((192,139,87),(206,155,99),(197,145,89),(213,163,107))[i]
-            poly(s,color,plank)
-            line(s,shade(color,-28),plank[0],plank[1])
-            for start in (2.7+i*.15,3.95-i*.13):
-                p1=self.iso((start,v1+.14),w)
-                p2=self.iso((start+.29,v1+.14),w)
-                line(s,shade(color,-19),(p1[0],p1[1]-8*z),(p2[0],p2[1]-8*z))
-        line(s,(230,185,124),top[3],top[2])
+        sprite, origin = room_table(tuple(corners),z)
+        s.blit(sprite,origin)
         portions=min(2,w.servings+sum(bool((a.action or {}).get('paid')) for a in w.agents
                                       if (a.action or {}).get('kind')=='eat'))
         for i in range(2):
             x,y=self.iso((3+i,2.24),w)
             pygame.draw.ellipse(s,(149,102,67),(round(x-5*z),round(y-10*z),round(11*z),round(6*z)))
             pygame.draw.ellipse(s,(231,220,186),(round(x-5*z),round(y-11*z),round(10*z),round(5*z)))
+            pygame.draw.ellipse(s,(139,160,147),(round(x-4*z),round(y-10*z),round(8*z),round(3*z)),1)
+            line(s,(193,190,161),(x+6*z,y-8*z),(x+9*z,y-10*z))
+            rect(s,(225,221,192),(x+8*z,y-11*z,2*z,z))
             if i<portions:
-                pygame.draw.ellipse(s,(153,80,52),(round(x-3*z),round(y-10*z),round(6*z),round(3*z)))
-                rect(s,(118,131,78),(x+z,y-9*z,z,z))
+                pygame.draw.ellipse(s,(157,84,52),(round(x-3*z),round(y-10*z),round(5*z),round(3*z)))
+                rect(s,(218,153,89),(x-2*z,y-10*z,2*z,z))
+                rect(s,(104,126,75),(x+z,y-9*z,2*z,z))
