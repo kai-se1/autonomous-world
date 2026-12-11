@@ -379,6 +379,20 @@ def room_hearth(z, lit, frame):
     return s, origin
 
 
+@lru_cache(maxsize=12)
+def stew_steam(frame):
+    """Two short pixel wisps that rise and fade in a repeating cycle."""
+    sprite = pygame.Surface((11, 13), pygame.SRCALPHA)
+    for offset, x in ((0, 4), (6, 7)):
+        age = (frame + offset) % 12
+        y = 10 - (age * 2 // 3)
+        drift = (0, 1, 1, 0)[age // 3]
+        alpha = min(6, age + 1, 12 - age) * 17
+        pygame.draw.lines(sprite, (255, 239, 206, alpha), False,
+                          ((x, y + 2), (x + drift, y + 1), (x + drift - 1, y)))
+    return sprite
+
+
 class Scene:
     def __init__(self, resident_skins=None):
         self.resident_skins = resident_skins
@@ -825,7 +839,7 @@ class Scene:
             layers[in_front_of_table(*item[0])].append(item)
         for item in layers[0]:
             draw_item(item)
-        self.draw_room_table(s,w,corners,z)
+        self.draw_room_table(s,w,corners,z,int(app.anim*9)%12)
         for item in layers[1]:
             draw_item(item)
         if w.night():
@@ -848,7 +862,7 @@ class Scene:
         names='・'.join(('ハル','アオ')[a.id] for a in actors) or 'いまは留守です'
         app.text('室内：'+names,14,65,10,CREAM)
 
-    def draw_room_table(self,s,w,corners,z):
+    def draw_room_table(self,s,w,corners,z,frame=0):
         sprite, origin = room_table(tuple(corners),z)
         s.blit(sprite,origin)
         portions=min(2,w.servings+sum(bool((a.action or {}).get('paid')) for a in w.agents
@@ -864,3 +878,5 @@ class Scene:
                 pygame.draw.ellipse(s,(157,84,52),(round(x-3*z),round(y-10*z),round(5*z),round(3*z)))
                 rect(s,(218,153,89),(x-2*z,y-10*z,2*z,z))
                 rect(s,(104,126,75),(x+z,y-9*z,2*z,z))
+                steam = scale(stew_steam((frame + i*3)%12),z)
+                s.blit(steam,(round(x-steam.get_width()/2),round(y-10*z-steam.get_height())))
