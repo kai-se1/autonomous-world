@@ -23,6 +23,8 @@ import sys
 
 import pygame
 
+from functools import lru_cache
+
 WIDTH, HEIGHT = 960, 640
 FPS = 60
 SAVE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fukurou-save.json")
@@ -72,6 +74,31 @@ BAR_GROW = (130, 190, 244)
 
 STAGES = ["egg", "chick", "fledgling", "adult"]
 STAGE_LABEL = {"egg": "たまご", "chick": "ヒナ", "fledgling": "若鳥", "adult": "成鳥"}
+
+
+@lru_cache(maxsize=2)
+def _owl_atlas(stage):
+    path = os.path.join(os.path.dirname(__file__), "assets", "fukurou", stage + ".png")
+    try:
+        sheet = pygame.image.load(path)
+    except (OSError, pygame.error):
+        return None
+    if sheet.get_size() != (192, 144) or not (sheet.get_flags() & pygame.SRCALPHA):
+        return None
+    return sheet
+
+
+@lru_cache(maxsize=24)
+def _owl_sprite(stage, step, expression):
+    if stage not in ("chick", "adult"):
+        return None
+    sheet = _owl_atlas(stage)
+    if sheet is None:
+        return None
+    row = ("open", "blink", "happy").index(expression)
+    cell = sheet.subsurface((step * 48, row * 48, 48, 48))
+    size = 144 if stage == "chick" else 192
+    return pygame.transform.scale(cell, (size, size))
 
 
 def load_font(size, bold=False):
@@ -587,7 +614,16 @@ class Game:
         cx, cy = self.owl_center()
         bounce_y = -abs(math.sin(self.bounce * math.pi)) * 14 if self.bounce > 0 else 0
         cy += bounce_y
-        if self.stage == "egg":
+        expression = "happy" if self.head_tilt > 0.4 else "blink" if self.blinking > 0 else "open"
+        art = _owl_sprite(self.stage, int(self.time * 5) % 4, expression)
+        if art is not None:
+            is_chick = self.stage == "chick"
+            width, top = (100, 48) if is_chick else (116, 56)
+            pygame.draw.ellipse(surf, (60, 42, 26), (cx - width / 2, cy + top, width, 20))
+            scale = 3 if is_chick else 4
+            tilt = math.sin(self.head_tilt * math.pi) * (7 if is_chick else 8)
+            surf.blit(art, (round(cx + tilt - art.get_width() / 2), round(cy + top - 44 * scale)))
+        elif self.stage == "egg":
             self.draw_egg(surf, cx, cy)
         elif self.stage == "chick":
             self.draw_chick(surf, cx, cy)
