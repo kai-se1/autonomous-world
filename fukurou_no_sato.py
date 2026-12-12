@@ -2,24 +2,32 @@
 # -*- coding: utf-8 -*-
 """
 梟の里 (Fukurou no Sato)
-卵からフクロウを育てる育成ゲーム。
+卵からフクロウを育てる、実時間の育成ゲーム。
 
 あっためる・なでる・餌をあげる世話をして、
 卵 → ヒナ → 若鳥 → 成鳥 と成長していく。
+成長は実時間で進み、ゲームを閉じている間も進む
+（孵化まで数日ほど）。世話をするとコインがもらえ、
+コインで孵化機や自動餌やり機などの設備を買える。
+里の人からのお願いをかなえたり、成鳥がおみやげを
+持ってきたりすると、ボーナスコインがもらえる。
 
 操作:
   卵/フクロウを長押し … あっためる
   卵/フクロウをクリック … なでる
   下のボタン / Fキー … 餌をあげる
+  お店ボタン / Sキー … 設備のお店
   Esc … 終了（自動セーブ）
 """
 
 import argparse
+import datetime
 import json
 import math
 import os
 import random
 import sys
+import time
 
 import pygame
 
@@ -72,6 +80,39 @@ BAR_GROW = (130, 190, 244)
 
 STAGES = ["egg", "chick", "fledgling", "adult"]
 STAGE_LABEL = {"egg": "たまご", "chick": "ヒナ", "fledgling": "若鳥", "adult": "成鳥"}
+
+# --- 実時間の進行（1秒あたり） ---
+DAY = 86400.0
+# 成長 0→100 にかかる日数（条件を満たしているとき）
+GROW_DAYS = {"egg": 4.0, "chick": 3.0, "fledgling": 4.0}
+WARMTH_DECAY = 100.0 / (12 * 3600)     # 温かさが0になるまで約12時間
+FULLNESS_DECAY = {"egg": 100.0 / (24 * 3600),
+                  "chick": 100.0 / (10 * 3600),
+                  "fledgling": 100.0 / (10 * 3600),
+                  "adult": 100.0 / (14 * 3600)}
+AFFECTION_DECAY = 100.0 / (7 * DAY)
+OFFLINE_CAP = 14 * DAY                 # 留守中進行の上限
+
+# --- お店の設備 ---
+SHOP_ITEMS = [
+    {"id": "blanket", "name": "ふかふか毛布", "price": 50,
+     "desc": "温かさが冷めにくくなる"},
+    {"id": "bell", "name": "おもちゃの鈴", "price": 60,
+     "desc": "なでると、なつき度とコインが増える"},
+    {"id": "incubator", "name": "孵化機", "price": 80,
+     "desc": "自動であっためる。孵化が速くなる"},
+    {"id": "feeder", "name": "自動餌やり機", "price": 120,
+     "desc": "自動で餌をあげてくれる"},
+]
+
+# --- 里のお願い（1日1件） ---
+REQUEST_TYPES = [
+    {"type": "pet", "label": "なでてあげて", "targets": [8, 12, 16]},
+    {"type": "warm", "label": "あっためてあげて", "targets": [30, 45, 60]},
+    {"type": "feed", "label": "餌をあげて", "targets": [3, 4, 5]},
+]
+REQUEST_GIVERS = ["里のばあちゃん", "郵便屋さん", "木こりのおじさん",
+                  "パン屋のおねえさん", "物知りのカラス"]
 
 
 def load_font(size, bold=False):
@@ -126,6 +167,17 @@ class Game:
         self.affection = 10.0
         self.growth = 0.0
         self.total_care = 0
+        self.coins = 30
+        self.equipment = []            # 購入済み設備id
+        self.start_time = time.time()  # 卵を預かった時刻
+        self.last_time = time.time()
+        self.request = None            # 里のお願い
+        self.away_message = ""
+        self.gift_timer = 3 * 3600.0   # 成鳥のおみやげ間隔（実時間）
+        self.particles = []
+        self.nest_x = WIDTH // 2
+        self.nest_y = 452
+        self.time = 0.0
         if not fresh:
             self.load()
         if stage in STAGES:
@@ -134,11 +186,10 @@ class Game:
             self.warmth = 75.0
             self.fullness = 75.0
             self.affection = 55.0
+        self.ensure_request()
 
-        self.time = 0.0
-        self.particles = []
-        self.message = "卵が巣の中で眠っている。あっためてあげよう。"
-        self.message_timer = 0.0
+        self.message = self.away_message or "卵が巣の中で眠っている。あっためてあげよう。"
+        self.message_timer = 8.0 if self.away_message else 0.0
         self.blink_timer = random.uniform(2.0, 4.0)
         self.blinking = 0.0
         self.wiggle = 0.0          # 卵が揺れる強さ
@@ -146,8 +197,11 @@ class Game:
         self.head_tilt = 0.0       # なでられたときの首かしげ
         self.feed_cooldown = 0.0
         self.pet_cooldown = 0.0
-        self.gift_timer = 45.0
+        self.coin_cooldown = 0.0       # 世話コインの間隔
+        self.warm_coin_timer = 0.0     # あっため続けコイン用
         self.save_timer = 0.0
+        self.shop_open = False
+        self.shop_rects = []           # お店の項目クリック範囲
         self.hatching = 0.0        # 孵化アニメーション残り時間
         self.stars = [(random.uniform(0, WIDTH), random.uniform(0, 340),
                        random.uniform(0.6, 1.8), random.uniform(0, 6.28))
@@ -156,13 +210,10 @@ class Game:
         self.smoke = []            # (x, y, r, life)
         self.smoke_timer = 0.0
 
-        # 巣と卵/フクロウの中心
-        self.nest_x = WIDTH // 2
-        self.nest_y = 452
-
         # ボタン
-        bw, bh, gap = 190, 52, 18
-        total = bw * 3 + gap * 2
+        bw, bh, gap = 178, 52, 16
+        shop_w = 132
+        total = bw * 3 + gap * 3 + shop_w
         x0 = (WIDTH - total) // 2
         y0 = HEIGHT - bh - 22
         self.buttons = [
@@ -172,6 +223,8 @@ class Game:
              "rect": pygame.Rect(x0 + bw + gap, y0, bw, bh)},
             {"id": "feed", "label": "餌をあげる", "sub": "Fキー",
              "rect": pygame.Rect(x0 + (bw + gap) * 2, y0, bw, bh)},
+            {"id": "shop", "label": "お店", "sub": "Sキー",
+             "rect": pygame.Rect(x0 + (bw + gap) * 3, y0, shop_w, bh)},
         ]
         self.pressing = None       # 押している対象: "owl" / ボタンid / None
         self.press_time = 0.0
@@ -180,12 +233,18 @@ class Game:
     # ---------- セーブ ----------
     def save(self):
         data = {
+            "version": 2,
             "stage": self.stage,
             "warmth": self.warmth,
             "fullness": self.fullness,
             "affection": self.affection,
             "growth": self.growth,
             "total_care": self.total_care,
+            "coins": self.coins,
+            "equipment": self.equipment,
+            "start_time": self.start_time,
+            "last_time": time.time(),
+            "request": self.request,
         }
         try:
             with open(SAVE_PATH, "w", encoding="utf-8") as f:
@@ -206,6 +265,144 @@ class Game:
         self.affection = clamp(float(data.get("affection", self.affection)))
         self.growth = clamp(float(data.get("growth", self.growth)))
         self.total_care = int(data.get("total_care", 0))
+        self.coins = int(data.get("coins", self.coins))
+        self.equipment = [e for e in data.get("equipment", [])
+                          if any(i["id"] == e for i in SHOP_ITEMS)]
+        self.start_time = float(data.get("start_time", self.start_time))
+        self.last_time = float(data.get("last_time", time.time()))
+        req = data.get("request")
+        if isinstance(req, dict) and req.get("type"):
+            self.request = req
+        self.apply_offline()
+
+    def has(self, item_id):
+        return item_id in self.equipment
+
+    def day_count(self):
+        return int((time.time() - self.start_time) // DAY) + 1
+
+    # ---------- 実時間の進行 ----------
+    def growth_rate(self):
+        """条件を満たしているときの成長速度（/秒）。満たさなければ0。"""
+        if self.stage == "adult":
+            return 0.0
+        if self.stage == "egg":
+            if self.warmth < 40 and not self.has("incubator"):
+                return 0.0
+            rate = 100.0 / (GROW_DAYS["egg"] * DAY)
+            if self.has("incubator"):
+                rate *= 1.8
+            return rate * (1 + self.affection / 300)
+        if self.stage == "chick":
+            if self.fullness < 25 or (self.warmth < 30
+                                      and not self.has("incubator")):
+                return 0.0
+            return 100.0 / (GROW_DAYS["chick"] * DAY)
+        # fledgling
+        if self.fullness < 25:
+            return 0.0
+        return 100.0 / (GROW_DAYS["fledgling"] * DAY)
+
+    def advance_time(self, seconds):
+        """実時間の経過を反映する。戻り値は起きた出来事の文リスト。"""
+        events = []
+        remaining = min(seconds, OFFLINE_CAP)
+        # 段階をまたぐ可能性があるので小刻みに進める
+        while remaining > 0:
+            step = min(remaining, 3600.0)
+            remaining -= step
+            # メーター
+            if self.has("incubator"):
+                self.warmth = clamp(self.warmth + (80 - self.warmth)
+                                    * min(1.0, step / 600))
+            else:
+                decay = WARMTH_DECAY * (0.5 if self.has("blanket") else 1.0)
+                self.warmth = clamp(self.warmth - decay * step)
+            if self.has("feeder") and self.stage != "egg":
+                self.fullness = clamp(self.fullness + (80 - self.fullness)
+                                      * min(1.0, step / 600))
+            else:
+                self.fullness = clamp(
+                    self.fullness - FULLNESS_DECAY[self.stage] * step)
+            self.affection = clamp(self.affection - AFFECTION_DECAY * step)
+            # 成長
+            rate = self.growth_rate()
+            if rate > 0:
+                self.growth += rate * step
+                while self.growth >= 100 and self.stage != "adult":
+                    overflow = self.growth - 100
+                    self.advance_stage(quiet=True)
+                    self.growth = overflow
+                    events.append(
+                        {"chick": "留守の間に孵っていた！ヒナが生まれたよ。",
+                         "fledgling": "留守の間に羽が生えそろって若鳥になった。",
+                         "adult": "留守の間に立派な成鳥になった。"}[self.stage])
+            # 成鳥のおみやげ
+            if self.stage == "adult" and self.affection >= 60:
+                self.gift_timer -= step
+                while self.gift_timer <= 0:
+                    self.gift_timer += random.uniform(2.5, 4.5) * 3600
+                    coins = random.randint(20, 50)
+                    self.coins += coins
+                    events.append(f"おみやげを持ってきてくれた。{coins}コイン！")
+        return events
+
+    def apply_offline(self):
+        elapsed = time.time() - self.last_time
+        if elapsed < 60:
+            return
+        events = self.advance_time(elapsed)
+        if events:
+            self.away_message = events[-1]
+        elif elapsed >= 3600:
+            hours = int(elapsed // 3600)
+            self.away_message = f"{hours}時間ぶり。里の夜は静かだったよ。"
+
+    # ---------- 里のお願い ----------
+    def ensure_request(self):
+        today = datetime.date.today().isoformat()
+        if self.request and self.request.get("date") == today:
+            return
+        rng = random.Random(today)
+        spec = rng.choice(REQUEST_TYPES)
+        target = rng.choice(spec["targets"])
+        self.request = {
+            "date": today,
+            "type": spec["type"],
+            "label": spec["label"],
+            "target": target,
+            "progress": 0,
+            "reward": 15 + target,
+            "giver": rng.choice(REQUEST_GIVERS),
+            "done": False,
+        }
+
+    def request_progress(self, kind, amount=1):
+        req = self.request
+        if not req or req["done"] or req["type"] != kind:
+            return
+        req["progress"] = min(req["target"], req["progress"] + amount)
+        if req["progress"] >= req["target"]:
+            req["done"] = True
+            self.coins += req["reward"]
+            self.set_message(
+                f"{req['giver']}のお願いをかなえた！{req['reward']}コインもらった。")
+            cx, cy = self.owl_center()
+            for _ in range(14):
+                self.particles.append(Particle(
+                    cx + random.uniform(-60, 60), cy - random.uniform(40, 100),
+                    random.uniform(-8, 8), random.uniform(6, 20),
+                    random.uniform(0.9, 1.4), "sparkle", random.uniform(3, 6)))
+
+    def earn_coin(self, amount):
+        if self.coin_cooldown > 0:
+            return
+        self.coin_cooldown = 15.0
+        self.coins += amount
+        cx, cy = self.owl_center()
+        self.particles.append(Particle(
+            cx + random.uniform(-30, 30), cy - 60,
+            random.uniform(-4, 4), -38, 1.1, "sparkle", 6))
 
     # ---------- 背景の家並み ----------
     def _make_houses(self):
@@ -237,9 +434,11 @@ class Game:
         if self.pet_cooldown > 0:
             return
         self.pet_cooldown = 0.35
-        self.affection = clamp(self.affection + 2.0)
+        self.affection = clamp(self.affection + (4.0 if self.has("bell") else 2.0))
         self.total_care += 1
         self.head_tilt = 1.0
+        self.earn_coin(2 if self.has("bell") else 1)
+        self.request_progress("pet")
         cx, cy = self.owl_center()
         for _ in range(3):
             self.particles.append(Particle(
@@ -255,12 +454,13 @@ class Game:
     def do_feed(self):
         if self.feed_cooldown > 0:
             return
-        self.feed_cooldown = 1.0
+        self.feed_cooldown = 3.0
         self.total_care += 1
+        self.earn_coin(2)
+        self.request_progress("feed")
         cx, cy = self.owl_center()
         if self.stage == "egg":
             self.fullness = clamp(self.fullness + 18)
-            self.growth = clamp(self.growth + 0.8)
             self.wiggle = max(self.wiggle, 0.9)
             self.set_message("栄養をそっと届けた。卵が少し揺れた。")
         else:
@@ -277,12 +477,14 @@ class Game:
         self.message = text
         self.message_timer = 4.0
 
-    def advance_stage(self):
+    def advance_stage(self, quiet=False):
         idx = STAGES.index(self.stage)
         if idx >= len(STAGES) - 1:
             return
         self.stage = STAGES[idx + 1]
         self.growth = 0.0
+        if quiet:
+            return
         cx, cy = self.owl_center()
         for _ in range(26):
             ang = random.uniform(0, math.tau)
@@ -303,6 +505,7 @@ class Game:
         self.time += dt
         self.feed_cooldown = max(0.0, self.feed_cooldown - dt)
         self.pet_cooldown = max(0.0, self.pet_cooldown - dt)
+        self.coin_cooldown = max(0.0, self.coin_cooldown - dt)
         self.wiggle = max(0.0, self.wiggle - dt * 1.4)
         self.bounce = max(0.0, self.bounce - dt * 2.2)
         self.head_tilt = max(0.0, self.head_tilt - dt * 1.6)
@@ -316,15 +519,30 @@ class Game:
             self.blink_timer = random.uniform(2.2, 4.6)
         self.blinking = max(0.0, self.blinking - dt)
 
-        # メーターの自然変化
-        self.warmth = clamp(self.warmth - 0.8 * dt)
-        hunger_rate = 0.15 if self.stage == "egg" else 0.30
-        self.fullness = clamp(self.fullness - hunger_rate * dt)
-        self.affection = clamp(self.affection - 0.015 * dt)
+        # 実時間の進行（メーター・成長・おみやげ）
+        prev_stage = self.stage
+        events = self.advance_time(dt)
+        if self.stage != prev_stage:
+            if self.stage == "chick":
+                self.hatching = 1.2
+            cx, cy = self.owl_center()
+            for _ in range(26):
+                ang = random.uniform(0, math.tau)
+                spd = random.uniform(30, 110)
+                self.particles.append(Particle(
+                    cx, cy, math.cos(ang) * spd, math.sin(ang) * spd - 30,
+                    random.uniform(0.8, 1.5), "sparkle", random.uniform(3, 7)))
+        if events:
+            self.set_message(events[-1].replace("留守の間に", ""))
 
         if self.warming:
             self.warmth = clamp(self.warmth + 16.0 * dt)
             self.affection = clamp(self.affection + 0.4 * dt)
+            self.request_progress("warm", dt)
+            self.warm_coin_timer += dt
+            if self.warm_coin_timer >= 10.0:
+                self.warm_coin_timer = 0.0
+                self.earn_coin(1)
             cx, cy = self.owl_center()
             if random.random() < 0.55:
                 self.particles.append(Particle(
@@ -333,32 +551,8 @@ class Game:
                     random.uniform(0.8, 1.3), "warmth", random.uniform(5, 9)))
             if self.stage == "egg" and random.random() < 0.02:
                 self.wiggle = max(self.wiggle, 0.5)
-
-        # 成長
-        if self.stage == "egg":
-            if self.warmth >= 40:
-                self.growth = clamp(self.growth + 0.75 * (1 + self.affection / 200) * dt)
-        elif self.stage == "chick":
-            if self.fullness >= 25 and self.warmth >= 30:
-                self.growth = clamp(self.growth + 0.55 * dt)
-        elif self.stage == "fledgling":
-            if self.fullness >= 25:
-                self.growth = clamp(self.growth + 0.45 * dt)
-        if self.growth >= 100 and self.stage != "adult":
-            self.advance_stage()
-
-        # 成鳥のおみやげ
-        if self.stage == "adult" and self.affection >= 80:
-            self.gift_timer -= dt
-            if self.gift_timer <= 0:
-                self.gift_timer = random.uniform(40, 70)
-                self.set_message("木の実を持ってきてくれた。ありがとう。")
-                cx, cy = self.owl_center()
-                for _ in range(8):
-                    self.particles.append(Particle(
-                        cx + random.uniform(-50, 50), cy - random.uniform(40, 90),
-                        random.uniform(-6, 6), random.uniform(8, 22),
-                        random.uniform(0.9, 1.4), "sparkle", random.uniform(3, 6)))
+        else:
+            self.warm_coin_timer = 0.0
 
         # 状態メッセージ（何も起きていないとき）
         if self.message_timer <= 0:
@@ -400,9 +594,31 @@ class Game:
             self.save()
 
     # ---------- 入力 ----------
+    def buy_item(self, item):
+        if item["id"] in self.equipment:
+            self.set_message(f"{item['name']}はもう置いてあるよ。")
+            return
+        if self.coins < item["price"]:
+            self.set_message(
+                f"コインが足りない…{item['name']}は{item['price']}コインだよ。")
+            return
+        self.coins -= item["price"]
+        self.equipment.append(item["id"])
+        self.set_message(f"{item['name']}を置いた！{item['desc']}。")
+        self.save()
+
     def handle_event(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mx, my = event.pos
+            if self.shop_open:
+                for rect, item in self.shop_rects:
+                    if rect.collidepoint(mx, my):
+                        if item is None:
+                            self.shop_open = False
+                        else:
+                            self.buy_item(item)
+                        return
+                return
             for b in self.buttons:
                 if b["rect"].collidepoint(mx, my):
                     self.pressing = b["id"]
@@ -413,6 +629,8 @@ class Game:
                         self.do_feed()
                     elif b["id"] == "warm":
                         self.warming = True
+                    elif b["id"] == "shop":
+                        self.shop_open = True
                     return
             cx, cy = self.owl_center()
             if math.hypot(mx - cx, my - cy) <= self.owl_radius() + 26:
@@ -426,10 +644,12 @@ class Game:
             self.pressing = None
             self.warming = False
         elif event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_f:
+            if event.key == pygame.K_f and not self.shop_open:
                 self.do_feed()
-            elif event.key == pygame.K_SPACE:
+            elif event.key == pygame.K_SPACE and not self.shop_open:
                 self.do_pet()
+            elif event.key == pygame.K_s:
+                self.shop_open = not self.shop_open
 
     def update_press(self):
         # フクロウ長押し＝あっためる
@@ -445,9 +665,65 @@ class Game:
         self.draw_tree(surf)
         self.draw_nest_back(surf)
         self.draw_owl(surf)
+        self.draw_equipment(surf)
         self.draw_nest_front(surf)
         self.draw_particles(surf)
         self.draw_ui(surf, fonts)
+        if self.shop_open:
+            self.draw_shop(surf, fonts)
+
+    def draw_equipment(self, surf):
+        cx, cy = self.nest_x, self.nest_y
+        # ふかふか毛布（巣の縁にかける）
+        if self.has("blanket"):
+            pygame.draw.ellipse(surf, (196, 110, 130), (cx - 128, cy - 2, 90, 40))
+            pygame.draw.ellipse(surf, (220, 140, 158), (cx - 128, cy - 8, 90, 34))
+            for i in range(4):
+                pygame.draw.arc(surf, (196, 110, 130),
+                                (cx - 122 + i * 20, cy - 4, 22, 26),
+                                math.pi * 0.1, math.pi * 0.9, 2)
+        # 自動餌やり機（巣の右側）
+        if self.has("feeder"):
+            fx, fy = cx + 150, cy + 6
+            pygame.draw.rect(surf, (90, 96, 120), (fx - 26, fy - 58, 52, 62),
+                             border_radius=8)
+            pygame.draw.rect(surf, (70, 76, 98), (fx - 26, fy - 58, 52, 62),
+                             2, border_radius=8)
+            pygame.draw.ellipse(surf, (150, 200, 130), (fx - 18, fy - 50, 36, 22))
+            pygame.draw.rect(surf, (60, 64, 86), (fx - 8, fy - 22, 16, 14))
+            pygame.draw.ellipse(surf, (170, 130, 84), (fx - 30, fy + 2, 60, 18))
+            pygame.draw.ellipse(surf, (210, 170, 110), (fx - 22, fy + 4, 44, 12))
+            lamp = (140, 230, 150) if int(self.time * 1.5) % 2 == 0 else (90, 160, 110)
+            pygame.draw.circle(surf, lamp, (fx + 16, fy - 50), 4)
+        # おもちゃの鈴（巣の左側に吊るす）
+        if self.has("bell"):
+            bx = cx - 158
+            sway = math.sin(self.time * 1.8) * 5
+            pygame.draw.line(surf, TREE_DARK, (bx, cy - 96), (bx + sway, cy - 40), 2)
+            pygame.draw.circle(surf, (246, 206, 96), (int(bx + sway), cy - 30), 13)
+            pygame.draw.circle(surf, (214, 168, 64), (int(bx + sway), cy - 30), 13, 2)
+            pygame.draw.line(surf, (214, 168, 64),
+                             (bx + sway - 12, cy - 24), (bx + sway + 12, cy - 24), 2)
+            pygame.draw.circle(surf, (120, 92, 40), (int(bx + sway), cy - 19), 3)
+        # 孵化機（ガラスのドーム＋温めランプ）
+        if self.has("incubator"):
+            dome = pygame.Surface((300, 250), pygame.SRCALPHA)
+            pygame.draw.ellipse(dome, (190, 220, 240, 46), (6, 6, 288, 238))
+            pygame.draw.ellipse(dome, (210, 235, 250, 110), (6, 6, 288, 238), 3)
+            pygame.draw.ellipse(dome, (255, 255, 255, 60), (44, 30, 90, 150))
+            surf.blit(dome, (cx - 150, cy - 196))
+            # ランプ
+            lx, ly = cx, cy - 186
+            glow_r = 52
+            glow = pygame.Surface((glow_r * 2, glow_r * 2), pygame.SRCALPHA)
+            for i in range(10, 0, -1):
+                pygame.draw.circle(glow, (255, 180, 110, 9),
+                                   (glow_r, glow_r), int(glow_r * i / 10))
+            surf.blit(glow, (lx - glow_r, ly - glow_r))
+            pygame.draw.polygon(surf, (90, 96, 120),
+                                [(lx - 20, ly - 14), (lx + 20, ly - 14),
+                                 (lx + 12, ly + 4), (lx - 12, ly + 4)])
+            pygame.draw.circle(surf, (255, 196, 120), (lx, ly + 6), 8)
 
     def draw_sky(self, surf):
         for y in range(0, 480, 4):
@@ -792,8 +1068,32 @@ class Game:
         shadow = title_font.render("梟の里", True, (16, 18, 40))
         surf.blit(shadow, (27, 19))
         surf.blit(title, (25, 17))
-        stage_text = label_font.render(f"いまは {STAGE_LABEL[self.stage]}", True, TEXT_DIM)
+        stage_text = label_font.render(
+            f"いまは {STAGE_LABEL[self.stage]}　{self.day_count()}日目",
+            True, TEXT_DIM)
         surf.blit(stage_text, (27, 62))
+
+        # コイン
+        pygame.draw.circle(surf, (246, 206, 96), (40, 102), 11)
+        pygame.draw.circle(surf, (214, 168, 64), (40, 102), 11, 2)
+        coin_text = label_font.render(f"{self.coins}", True, TEXT)
+        surf.blit(coin_text, (58, 92))
+
+        # 里のお願い
+        req = self.request
+        if req:
+            unit = "秒" if req["type"] == "warm" else "回"
+            if req["done"]:
+                line = f"お願い達成！また明日ね（{req['giver']}）"
+            else:
+                line = (f"{req['giver']}のお願い：{req['label']} "
+                        f"{int(req['progress'])}/{req['target']}{unit}"
+                        f"（{req['reward']}コイン）")
+            req_text = small_font.render(line, True, TEXT_DIM)
+            bg = pygame.Surface((req_text.get_width() + 20, 26), pygame.SRCALPHA)
+            pygame.draw.rect(bg, (*PANEL, 140), bg.get_rect(), border_radius=13)
+            surf.blit(bg, (18, 122))
+            surf.blit(req_text, (28, 127))
 
         # メーターパネル
         panel = pygame.Surface((252, 148), pygame.SRCALPHA)
@@ -842,6 +1142,63 @@ class Game:
             surf.blit(sub, (rect.centerx - sub.get_width() // 2, rect.y + 31))
 
 
+    def draw_shop(self, surf, fonts):
+        title_font, label_font, small_font, msg_font = fonts
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((10, 12, 30, 170))
+        surf.blit(overlay, (0, 0))
+        pw, ph = 520, 430
+        px, py = (WIDTH - pw) // 2, (HEIGHT - ph) // 2 - 10
+        panel = pygame.Surface((pw, ph), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (30, 32, 60, 245), panel.get_rect(),
+                         border_radius=18)
+        pygame.draw.rect(panel, (150, 144, 190), panel.get_rect(), 2,
+                         border_radius=18)
+        surf.blit(panel, (px, py))
+        title = title_font.render("里のお店", True, TEXT)
+        surf.blit(title, (px + 28, py + 20))
+        coin_text = label_font.render(f"コイン {self.coins}", True,
+                                      (246, 206, 96))
+        surf.blit(coin_text, (px + pw - coin_text.get_width() - 28, py + 30))
+
+        self.shop_rects = []
+        mouse = pygame.mouse.get_pos()
+        iy = py + 84
+        for item in SHOP_ITEMS:
+            rect = pygame.Rect(px + 24, iy, pw - 48, 68)
+            owned = item["id"] in self.equipment
+            afford = self.coins >= item["price"]
+            if owned:
+                color = (44, 58, 52)
+            elif rect.collidepoint(mouse) and afford:
+                color = BUTTON_HOVER
+            else:
+                color = BUTTON
+            pygame.draw.rect(surf, color, rect, border_radius=12)
+            pygame.draw.rect(surf, (150, 144, 190), rect, 1, border_radius=12)
+            name = label_font.render(item["name"], True, TEXT)
+            surf.blit(name, (rect.x + 18, rect.y + 8))
+            desc = small_font.render(item["desc"], True, TEXT_DIM)
+            surf.blit(desc, (rect.x + 18, rect.y + 38))
+            if owned:
+                tag = label_font.render("置いてある", True, (150, 220, 170))
+            else:
+                tag = label_font.render(
+                    f"{item['price']} コイン", True,
+                    (246, 206, 96) if afford else (160, 150, 150))
+            surf.blit(tag, (rect.right - tag.get_width() - 18, rect.y + 20))
+            self.shop_rects.append((rect, item))
+            iy += 78
+        close = pygame.Rect(px + pw // 2 - 70, py + ph - 58, 140, 42)
+        color = BUTTON_HOVER if close.collidepoint(mouse) else BUTTON
+        pygame.draw.rect(surf, color, close, border_radius=12)
+        pygame.draw.rect(surf, (150, 144, 190), close, 1, border_radius=12)
+        close_text = label_font.render("とじる", True, TEXT)
+        surf.blit(close_text, (close.centerx - close_text.get_width() // 2,
+                               close.y + 9))
+        self.shop_rects.append((close, None))
+
+
 def main():
     parser = argparse.ArgumentParser(description="梟の里")
     parser.add_argument("--smoke-frames", type=int, default=0,
@@ -872,7 +1229,10 @@ def main():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                running = False
+                if game.shop_open:
+                    game.shop_open = False
+                else:
+                    running = False
             else:
                 game.handle_event(event)
         game.update_press()
