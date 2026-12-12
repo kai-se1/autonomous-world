@@ -41,5 +41,24 @@ class OwlSpriteArtTest(unittest.TestCase):
                 outcomes.append(pygame.image.tobytes(canvas, "RGBA"))
             self.assertEqual(len(set(outcomes)), 3)
 
+    def test_adult_ear_accepts_pet_but_transparent_corner_does_not(self):
+        for point, expected in (((547, 302), 2.0), ((542, 304), 0.0), ((480, 406), 2.0)):
+            state = game.Game(fresh=True, stage="adult")
+            state.time, state.head_tilt, state.blinking = 0, 0, 0
+            before = state.affection
+            state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=point, button=1))
+            state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=point, button=1))
+            self.assertEqual(state.affection - before, expected, point)
+
+    def test_adult_ear_accepts_a_hold_to_warm(self):
+        state = game.Game(fresh=True, stage="adult")
+        state.time, state.head_tilt, state.blinking = 0, 0, 0
+        state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(547, 302), button=1))
+        state.time = 0.5
+        state.update_press()
+        self.assertTrue(state.warming)
+        state.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, pos=(547, 302), button=1))
+        self.assertFalse(state.warming)
+
 if __name__ == "__main__":
     unittest.main()

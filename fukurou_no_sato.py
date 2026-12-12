@@ -441,8 +441,7 @@ class Game:
                     elif b["id"] == "warm":
                         self.warming = True
                     return
-            cx, cy = self.owl_center()
-            if math.hypot(mx - cx, my - cy) <= self.owl_radius() + 26:
+            if self._owl_hit((mx, my)):
                 self.pressing = "owl"
                 self.press_time = self.time
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
@@ -610,19 +609,40 @@ class Game:
         pygame.draw.arc(surf, NEST_LIGHT, (cx - 118, cy - 20, 236, 60),
                         math.pi * 1.08, math.pi * 1.92, 3)
 
-    def draw_owl(self, surf):
-        cx, cy = self.owl_center()
-        bounce_y = -abs(math.sin(self.bounce * math.pi)) * 14 if self.bounce > 0 else 0
-        cy += bounce_y
+    def _owl_bounce_y(self):
+        return -abs(math.sin(self.bounce * math.pi)) * 14 if self.bounce > 0 else 0
+
+    def _owl_art(self, cx, cy):
         expression = "happy" if self.head_tilt > 0.4 else "blink" if self.blinking > 0 else "open"
         art = _owl_sprite(self.stage, int(self.time * 5) % 4, expression)
-        if art is not None:
-            is_chick = self.stage == "chick"
-            width, top = (100, 48) if is_chick else (116, 56)
+        if art is None:
+            return None
+        chick = self.stage == "chick"
+        top, scale = (48, 3) if chick else (56, 4)
+        tilt = math.sin(self.head_tilt * math.pi) * (7 if chick else 8)
+        rect = art.get_rect(topleft=(round(cx + tilt - art.get_width() / 2),
+                                    round(cy + top - 44 * scale)))
+        return art, rect
+
+    def _owl_hit(self, point):
+        cx, cy = self.owl_center()
+        if math.hypot(point[0] - cx, point[1] - cy) <= self.owl_radius() + 26:
+            return True
+        painted = self._owl_art(cx, cy + self._owl_bounce_y())
+        if painted is None:
+            return False
+        sprite, rect = painted
+        return rect.collidepoint(point) and sprite.get_at(
+            (point[0] - rect.left, point[1] - rect.top)).a > 0
+
+    def draw_owl(self, surf):
+        cx, cy = self.owl_center()
+        cy += self._owl_bounce_y()
+        painted = self._owl_art(cx, cy)
+        if painted is not None:
+            width, top = (100, 48) if self.stage == "chick" else (116, 56)
             pygame.draw.ellipse(surf, (60, 42, 26), (cx - width / 2, cy + top, width, 20))
-            scale = 3 if is_chick else 4
-            tilt = math.sin(self.head_tilt * math.pi) * (7 if is_chick else 8)
-            surf.blit(art, (round(cx + tilt - art.get_width() / 2), round(cy + top - 44 * scale)))
+            surf.blit(*painted)
         elif self.stage == "egg":
             self.draw_egg(surf, cx, cy)
         elif self.stage == "chick":
