@@ -31,6 +31,8 @@ import time
 
 import pygame
 
+from functools import lru_cache
+
 WIDTH, HEIGHT = 960, 640
 FPS = 60
 SAVE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fukurou-save.json")
@@ -113,6 +115,31 @@ REQUEST_TYPES = [
 ]
 REQUEST_GIVERS = ["里のばあちゃん", "郵便屋さん", "木こりのおじさん",
                   "パン屋のおねえさん", "物知りのカラス"]
+
+
+@lru_cache(maxsize=2)
+def _owl_atlas(stage):
+    path = os.path.join(os.path.dirname(__file__), "assets", "fukurou", stage + ".png")
+    try:
+        sheet = pygame.image.load(path)
+    except (OSError, pygame.error):
+        return None
+    if sheet.get_size() != (192, 144) or not (sheet.get_flags() & pygame.SRCALPHA):
+        return None
+    return sheet
+
+
+@lru_cache(maxsize=24)
+def _owl_sprite(stage, step, expression):
+    if stage not in ("chick", "adult"):
+        return None
+    sheet = _owl_atlas(stage)
+    if sheet is None:
+        return None
+    row = ("open", "blink", "happy").index(expression)
+    cell = sheet.subsurface((step * 48, row * 48, 48, 48))
+    size = 144 if stage == "chick" else 192
+    return pygame.transform.scale(cell, (size, size))
 
 
 def load_font(size, bold=False):
@@ -632,8 +659,7 @@ class Game:
                     elif b["id"] == "shop":
                         self.shop_open = True
                     return
-            cx, cy = self.owl_center()
-            if math.hypot(mx - cx, my - cy) <= self.owl_radius() + 26:
+            if self._owl_hit((mx, my)):
                 self.pressing = "owl"
                 self.press_time = self.time
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
@@ -859,11 +885,41 @@ class Game:
         pygame.draw.arc(surf, NEST_LIGHT, (cx - 118, cy - 20, 236, 60),
                         math.pi * 1.08, math.pi * 1.92, 3)
 
+    def _owl_bounce_y(self):
+        return -abs(math.sin(self.bounce * math.pi)) * 14 if self.bounce > 0 else 0
+
+    def _owl_art(self, cx, cy):
+        expression = "happy" if self.head_tilt > 0.4 else "blink" if self.blinking > 0 else "open"
+        art = _owl_sprite(self.stage, int(self.time * 5) % 4, expression)
+        if art is None:
+            return None
+        chick = self.stage == "chick"
+        top, scale = (48, 3) if chick else (56, 4)
+        tilt = math.sin(self.head_tilt * math.pi) * (7 if chick else 8)
+        rect = art.get_rect(topleft=(round(cx + tilt - art.get_width() / 2),
+                                    round(cy + top - 44 * scale)))
+        return art, rect
+
+    def _owl_hit(self, point):
+        cx, cy = self.owl_center()
+        if math.hypot(point[0] - cx, point[1] - cy) <= self.owl_radius() + 26:
+            return True
+        painted = self._owl_art(cx, cy + self._owl_bounce_y())
+        if painted is None:
+            return False
+        sprite, rect = painted
+        return rect.collidepoint(point) and sprite.get_at(
+            (point[0] - rect.left, point[1] - rect.top)).a > 0
+
     def draw_owl(self, surf):
         cx, cy = self.owl_center()
-        bounce_y = -abs(math.sin(self.bounce * math.pi)) * 14 if self.bounce > 0 else 0
-        cy += bounce_y
-        if self.stage == "egg":
+        cy += self._owl_bounce_y()
+        painted = self._owl_art(cx, cy)
+        if painted is not None:
+            width, top = (100, 48) if self.stage == "chick" else (116, 56)
+            pygame.draw.ellipse(surf, (60, 42, 26), (cx - width / 2, cy + top, width, 20))
+            surf.blit(*painted)
+        elif self.stage == "egg":
             self.draw_egg(surf, cx, cy)
         elif self.stage == "chick":
             self.draw_chick(surf, cx, cy)
